@@ -1,0 +1,56 @@
+import { test,expect } from '@playwright/test'
+
+const faults=new WeakMap()
+test.beforeEach(async({page})=>{
+  const errors=[];faults.set(page,errors)
+  page.on('pageerror',err=>errors.push(err.message))
+  page.on('response',r=>{if(r.status()>=400) errors.push(`${r.status()} ${r.url()}`)})
+  page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text())})
+})
+test.afterEach(async({page})=>{expect(faults.get(page)).toEqual([])})
+async function load(page){
+  await page.goto('./');await expect(page.locator('#hud')).toBeVisible()
+  await expect(page.locator('#world')).toBeVisible();await page.evaluate(()=>document.fonts.ready)
+  await expect(page.locator('#district')).toHaveText('Playa Sol')
+}
+test('desktop: live scene, map, sound, car, brake, exit, pause and restart',async({page})=>{
+  await load(page)
+  await page.screenshot({path:'test-results/island.png'})
+  await page.keyboard.press('m');await expect(page.locator('#atlas')).toBeVisible()
+  await page.screenshot({path:'test-results/map.png'})
+  await page.keyboard.press('Escape');await page.getByLabel('Enable sound').click()
+  await expect(page.getByLabel('Mute sound')).toBeVisible()
+  await page.keyboard.press('e');await expect(page.locator('#dash')).toBeVisible()
+  await page.keyboard.down('w');await expect.poll(async()=>Number(await page.locator('#speed').textContent())).toBeGreaterThan(12)
+  await page.keyboard.up('w');await page.screenshot({path:'test-results/car.png'})
+  await page.keyboard.down('Space');await expect(page.locator('#speed')).toHaveText('0');await page.keyboard.up('Space')
+  await page.keyboard.press('e');await expect(page.locator('#dash')).toBeHidden()
+  await page.keyboard.press('Escape');await expect(page.locator('#menu')).toBeVisible()
+  await page.getByText('Restart run').click();await expect(page.locator('#enter')).toBeVisible()
+})
+test('touch: portrait and landscape, movement, return and drive',async({browser})=>{
+  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+  const page=await ctx.newPage(); const errors=[]; page.on('pageerror',e=>errors.push(e.message))
+  await load(page);await page.screenshot({path:'test-results/mobile.png'})
+  const client=await ctx.newCDPSession(page)
+  const point=await page.locator('#stick').boundingBox()
+  const drag=(type,y)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:y?[{x:point.x+point.width/2,y}]:[]})
+  await drag('touchStart',point.y+point.height/2);await drag('touchMove',point.y+point.height)
+  await expect(page.locator('#goal')).toHaveText('Return to your car');await drag('touchEnd')
+  await page.getByLabel('Pause game').tap();await page.getByText('Recover').tap()
+  await page.locator('#door').tap();await expect(page.locator('#dash')).toBeVisible()
+  await page.setViewportSize({width:844,height:390});await page.locator('#radar').tap()
+  await expect(page.locator('#atlas')).toBeVisible();await page.getByText('Return to game').tap()
+  await expect(page.locator('#gas')).toHaveText('Gas');expect(errors).toEqual([]);await ctx.close()
+})
+test('standard controller mapping: Y, triggers and Start with edge detection',async({page})=>{
+  await page.addInitScript(()=>{
+    window.pad={connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0,pressed:false}))}
+    Object.defineProperty(navigator,'getGamepads',{value:()=>[window.pad]})
+  })
+  await load(page)
+  const press=(i,value)=>page.evaluate(([i,value])=>{window.pad.buttons[i]={pressed:!!value,value}},[i,value])
+  await press(3,1);await expect(page.locator('#dash')).toBeVisible();await press(7,.8)
+  await expect.poll(async()=>Number(await page.locator('#speed').textContent())).toBeGreaterThan(6)
+  await press(9,1);await expect(page.locator('#menu')).toBeVisible()
+})

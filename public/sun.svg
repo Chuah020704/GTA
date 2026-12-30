@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="set" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#ffe177"/><stop offset=".55" stop-color="#ff9542"/><stop offset="1" stop-color="#ff5169"/>
+    </linearGradient>
+    <clipPath id="horizon"><path d="M0 0h48v20H0zM0 22h48v5H0zM0 29h48v4H0zM0 35h48v3H0zM0 40h48v3H0zM0 45h48v2H0z"/></clipPath>
+  </defs>
+  <circle cx="24" cy="24" r="23" fill="url(#set)" clip-path="url(#horizon)"/>
+</svg>

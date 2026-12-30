@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/sun.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101925" />
+    <title>Costa Vera — Island Run</title>
+  </head>
+  <body>
+    <canvas id="world" aria-label="Costa Vera 3D island"></canvas>
+    <div id="loading"><img src="/sun.svg" alt=""/><strong>COSTA VERA</strong><span id="status">Loading the island…</span></div>
+    <main id="hud" hidden>
+      <header><img src="/sun.svg" alt=""/>COSTA<span>VERA</span></header>
+      <div id="objective">
+        <div class="eyebrow"><i data-icon="Flag"></i> Island run <b id="count"></b></div>
+        <div class="destination"><span id="goal"></span><span id="meters"></span></div>
+      </div>
+      <div id="stats">
+        <div id="account"><i data-icon="Sun"></i><span id="time">18:20</span><span id="cash">$0</span></div>
+        <button id="sound" data-action="sound" aria-label="Enable sound" title="Toggle sound (V)"><i data-icon="VolumeX"></i></button>
+        <button data-action="pause" aria-label="Pause game" title="Pause and controls (Esc)"><i data-icon="Pause"></i></button>
+      </div>
+      <button id="radar" data-action="map" aria-label="Open island map" title="Island map (M)">
+        <canvas width="400" height="400" id="mini"></canvas>
+        <span id="district"></span><kbd>M</kbd>
+      </button>
+      <div id="guidance"><span id="pin" hidden><i data-icon="Flag"></i><span></span></span>
+        <button data-action="enter" id="enter" hidden><kbd>E</kbd> Enter car<i data-icon="ChevronDown"></i></button>
+      </div>
+      <div id="hints"></div>
+      <section id="dash" hidden><strong id="speed"></strong> km/h <div><span id="gear"></span><span id="timer"></span></div></section>
+      <div id="notice" role="status" hidden></div>
+      <section id="touch" aria-label="Touch controls">
+        <div id="stick" aria-label="Movement joystick"><span></span></div>
+        <button data-action="enter" id="door">Enter</button>
+        <button data-hold="brake" id="brake">Jump</button>
+        <button data-hold="gas" id="gas">Run</button>
+      </section>
+    </main>
+    <section id="overlay" hidden>
+      <div id="menu" hidden>
+        <div class="eyebrow">Costa Vera &nbsp; / &nbsp; Island Run</div>
+        <h1>Paused</h1>
+        <p id="record"></p>
+        <div class="guide">
+          <span>Move / Drive</span><b>WASD or arrows</b><span>Look</span><b>Drag or Q / C</b>
+          <span>Enter / Exit</span><b>E</b><span>Sprint</span><b>Shift</b>
+          <span>Jump / Brake</span><b>Space</b><span>Map / Pause</span><b>M / Esc</b>
+        </div>
+        <p>Gamepad: left stick to move or steer, right stick to look, triggers to drive or reverse, Y to enter or exit, A to jump or brake, RB to sprint, View for map, Start to resume.</p>
+        <p>Touch: drag the scene to look. Pull the stick down to reverse. Tap the minimap for directions.</p>
+        <div class="actions">
+          <button class="primary" data-action="pause"><i data-icon="Play"></i>Resume</button>
+          <button data-action="map"><i data-icon="Map"></i>Island map</button>
+          <button data-action="recover"><i data-icon="RotateCcw"></i>Recover <kbd>R</kbd></button>
+          <button data-action="paint"><span id="swatch"></span>Repaint <kbd>P</kbd></button>
+          <button data-action="restart">Restart run</button>
+          <button id="fullscreen">Full screen</button>
+        </div>
+      </div>
+      <div id="atlas" hidden>
+        <div class="eyebrow">Costa Vera &nbsp; / &nbsp; Island map</div>
+        <canvas id="map" width="1080" height="1080"></canvas>
+        <div id="legend"><span>● You</span><span>◆ Route</span><span>○ Stops</span></div>
+        <button class="primary" data-action="map">Return to game</button>
+      </div>
+    </section>
+    <noscript>Enable JavaScript to play Costa Vera.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
