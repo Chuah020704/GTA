@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#101925" />
     <title>Mauritius — Open Island</title>
-    <script type="module" crossorigin src="./assets/index-gneK-0_I.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BDdJuWwW.css">
+    <script type="module" crossorigin src="./assets/index-jh8fvPP0.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DtHEmviy.css">
   </head>
   <body>
     <canvas id="world" aria-label="Mauritius 3D open-world island"></canvas>
@@ -18,6 +18,7 @@
         <div class="eyebrow"><i data-icon="Flag"></i> <span id="mission-name">West Coast Dispatch</span> <b id="count"></b></div>
         <div class="destination"><span id="goal"></span><span id="meters"></span></div>
         <div id="subgoal"></div>
+        <div id="boost" hidden></div>
       </div>
       <div id="stats">
         <div id="account">
@@ -59,13 +60,14 @@
         <div class="guide">
           <span>Move / Drive</span><b>WASD or arrows</b>
           <span>Look</span><b>Drag or Q / C</b>
-          <span>Any parked/stopped vehicle (E)</span><b>E</b>
+          <span>Talk / shop / enter / take stopped car</span><b>E or Y</b>
           <span>Sprint / Jump &amp; Brake</span><b>Shift / Space</b>
           <span>Horn (H / X)</span><b>H / X or L3</b>
           <span>Time of day (T)</span><b>T / D-pad Down</b>
           <span>Paint / Map / Pause</span><b>P / M / Esc</b>
         </div>
         <p>Gamepad: left stick to move or steer, right stick to look, triggers to drive or reverse, Y to enter or exit, A to jump or brake, X or L3 for horn, D-pad down for time of day, RB to sprint, View for map, Start to resume.</p>
+        <p>Look for orange shops, yellow power plants and purple conversations on the map. Walk to a counter to interact. Enter the lagoon to swim or float your vehicle to the reef.</p>
         <p>Touch: drag the scene to look. Pull the stick down to reverse. Tap the minimap for the island atlas.</p>
         <div class="actions">
           <button type="button" class="primary" data-action="pause"><i data-icon="Play"></i>Resume</button>
@@ -77,9 +79,9 @@
         </div>
       </div>
       <div id="atlas" hidden>
-        <div class="eyebrow">Republic of Mauritius &nbsp; / &nbsp; Island Atlas</div>
+        <div class="eyebrow" id="atlas-title">Republic of Mauritius / Island Atlas</div>
         <canvas id="map" width="1080" height="1080"></canvas>
-        <div id="legend"><span>● You</span><span>◆ GPS Route</span><span>◇ Vehicles</span><span>○ Waypoints</span></div>
+        <div id="legend"><span>▲ You</span><span>━ Drive</span><span>◆ Vehicles</span><span>○ Waypoints</span><span>┄ Walk</span><span>┄ Water</span><span>● Shops</span><span>● Power plants</span><span>● Strangers</span></div>
         <button type="button" class="primary" data-action="map">Return to game</button>
       </div>
     </section>
