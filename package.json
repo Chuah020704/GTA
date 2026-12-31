@@ -1,14 +1,14 @@
 {
-  "name": "costa-vera",
+  "name": "mauritius-open-island",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build --base=./",
     "preview": "vite preview",
     "assets": "node tools/materials.mjs",
-    "deploy": "npm run build && gh-pages -d dist --nojekyll",
+    "deploy": "npm run build && gh-pages -d dist --nojekyll --dotfiles",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "playwright test"
   },

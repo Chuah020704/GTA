@@ -38,22 +38,25 @@ export function shore(x: number, z: number) {
   return Math.sqrt(min)*(inside ? 1 : -1)
 }
 
-export const towns = [
-  { name: 'Playa Sol', xs: [-642,-548,-454,-360], zs: [100,190,280,370,460] },
-  { name: 'Centro', xs: [-360,-260,-160,-60,40], zs: [10,100,190,280,370,460] },
-  { name: 'Southport', xs: [-548,-360,-160,40,240,440], zs: [650,810] },
-  { name: 'Palm Heights', xs: [-160,-60,40,140,240], zs: [-510,-400,-290,-180] },
-  { name: 'Cape Verde', xs: [40,240,410], zs: [-850,-680] },
-  { name: 'East Marina', xs: [440,550,660,770], zs: [-180,-60,60,190,295] },
+export type Town = { name: string; region: string; xs: number[]; zs: number[] }
+export const towns: Town[] = [
+  { name: 'Flic en Flac', region: 'West Coast', xs: [-642,-548,-454,-360], zs: [100,190,280,370,460] },
+  { name: 'Curepipe', region: 'Central Plateau', xs: [-360,-260,-160,-60,40], zs: [10,100,190,280,370,460] },
+  { name: 'Mahébourg', region: 'South-East Port', xs: [-548,-360,-160,40,240,440], zs: [650,810] },
+  { name: 'Port Louis', region: 'Capital & Harbour', xs: [-160,-60,40,140,240], zs: [-510,-400,-290,-180] },
+  { name: 'Grand Baie', region: 'Northern Lagoon', xs: [40,240,410], zs: [-850,-680] },
+  { name: 'Belle Mare', region: 'East Coast', xs: [440,550,660,770], zs: [-180,-60,60,190,295] },
 ]
-export function district(p: Point) {
-  if (p.z < -590) return 'Cape Verde'
-  if (p.z > 550) return 'Southport'
-  if (p.x > 375) return 'East Marina'
-  if (p.z < -100 && p.x > -230) return 'Palm Heights'
-  if (p.x < -350 && p.z > 35) return 'Playa Sol'
-  if (p.z > -65 && p.x > -390 && p.x < 95) return 'Centro'
-  return 'Sierra Azul'
+export function district(p: Point): string {
+  if (p.z < -875 && p.x > 80 && p.x < 330) return 'Cap Malheureux'
+  if (p.z < -590) return 'Grand Baie'
+  if (p.x < -595 && p.z > 560) return 'Le Morne'
+  if (p.z > 550) return 'Mahébourg'
+  if (p.x > 375) return 'Belle Mare'
+  if (p.z < -100 && p.x > -235) return 'Port Louis'
+  if (p.x < -350 && p.z > 35) return 'Flic en Flac'
+  if (p.z > -65 && p.x > -390 && p.x < 95) return 'Curepipe'
+  return 'Black River Gorges'
 }
 
 export type Road = { a: Point; b: Point; vertical: boolean; length: number }
@@ -131,8 +134,13 @@ export function ground(x: number,z: number,beach=shore(x,z)) {
   if (beach<16) return Math.max(-5,(beach-16)*0.095)
   const peak=(cx:number,cz:number,r:number,h:number) => h*Math.max(0,1-((x-cx)**2+(z-cz)**2)/(r*r))**2
   const hills=peak(239,10,168,86)+peak(251,430,165,58)+peak(-339,-233,108,49)
-    +peak(563,-396,114,68)+peak(-46,-683,65,33)+peak(222,904,78,21)
+    +peak(563,-396,114,68)+peak(-46,-683,65,33)+peak(222,904,78,21)+peak(-755,785,132,74)
   return hills*(1+0.06*Math.sin(x*.08)*Math.cos(z*.11)+0.03*Math.cos(x*.22+z*.14))
+}
+
+export function slope(x: number, z: number): number {
+  const eps = 2.5
+  return Math.hypot(ground(x + eps, z) - ground(x - eps, z), ground(x, z + eps) - ground(x, z - eps)) / (2 * eps)
 }
 
 export type Building = Point & { w:number; d:number; h:number; style:number }
@@ -142,13 +150,14 @@ const rand=randomSequence(772)
 for (const {xs,zs,name} of towns) {
   for (let i=1;i<xs.length;i++) for (let j=1;j<zs.length;j++) {
     const width=xs[i]-xs[i-1], depth=zs[j]-zs[j-1]
-    const plaza = rand()<.13 && !(name==='Playa Sol' && i===1)
+    const plaza = rand()<.13 && !(name==='Flic en Flac' && i===1)
     if (plaza) continue
     for (const sx of [1,-1]) for (const sz of [1,-1]) {
       const w=Math.min(width/2-15,21+rand()*13), d=Math.min(depth/2-15,20+rand()*13)
       const x=(sx>0?xs[i-1]:xs[i])+sx*(13+w/2), z=(sz>0?zs[j-1]:zs[j])+sz*(13+d/2)
-      const tower=name==='Centro'||(name==='Playa Sol' && j===4)
-      const h=4+3.3*Math.floor(tower ? 5+rand()**2*23 : name==='Southport'?1+rand()*2:2+rand()*5)
+      const tower=name==='Port Louis'||(name==='Flic en Flac' && j===4)||(name==='Curepipe' && i>=2 && i<=3 && j>=2 && j<=4)
+      const coastal=name==='Grand Baie'||name==='Belle Mare'
+      const h=4+3.3*Math.floor(tower ? 5+rand()**2*23 : name==='Mahébourg'?1+rand()*2 : coastal?1+rand()*3.5 : 2+rand()*5)
       buildings.push({x,z,w,d,h,style:Math.floor(rand()*6)})
     }
   }
@@ -167,7 +176,21 @@ for (const r of roads) {
 }
 
 export const lighthouse=point(234,-934)
-export const obstacles=[...buildings, {...lighthouse,w:9,d:9,h:26},
+export const chapel=point(150,-895)
+export const harbour=point(-195,-345)
+export type Landmark = Point & { name: string; kind: 'lighthouse' | 'chapel' | 'harbour' | 'peak' | 'beach' | 'reserve' }
+export const landmarks: Landmark[] = [
+  { ...chapel, name: 'Cap Malheureux Chapel', kind: 'chapel' },
+  { ...lighthouse, name: 'Canonniers Lighthouse', kind: 'lighthouse' },
+  { ...harbour, name: 'Port Louis Caudan Quay', kind: 'harbour' },
+  { x: 239, z: 10, name: 'Pieter Both Summit', kind: 'peak' },
+  { x: -755, z: 785, name: 'Le Morne Brabant', kind: 'peak' },
+  { x: -660, z: 280, name: 'Flic en Flac Beach', kind: 'beach' },
+  { x: 251, z: 430, name: 'Black River Reserve', kind: 'reserve' },
+  { x: 855, z: 60, name: 'Belle Mare Lagoon', kind: 'beach' },
+  { x: 490, z: 810, name: 'Mahébourg Waterfront', kind: 'harbour' },
+]
+export const obstacles=[...buildings, {...lighthouse,w:9,d:9,h:26}, {...chapel,w:11,d:15,h:11},
   ...palms.map(p=>({...p,w:.48,d:.48,h:6}))]
 export function blocked(x:number,z:number,radius:number) {
   return shore(x,z)<radius+1 || obstacles.some(b=>Math.abs(x-b.x)<b.w/2+radius && Math.abs(z-b.z)<b.d/2+radius)

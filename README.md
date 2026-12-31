@@ -1,43 +1,61 @@
-# Costa Vera — Island Run
+# Mauritius — Open Island
 
-An original, single-player, third-person game for WebGL 2 browsers. The roughly 2 km long island uses the shape of Mauritius, not its real streets or distances. Six fictional towns, mountain roads, sea, traffic and a beachfront promenade are open to explore. No game server, account, map keys or paid services are required.
+An original, single-player, third-person open-world browser game built for WebGL 2. Explore a stylized ~2 km compressed recreation of Mauritius featuring lagoons, mountain passes, coastal boulevards, Mauritian towns, landmarks, traffic, pedestrians, and island wildlife. No game server, account, map API keys, or paid services are required.
 
-## Play
+## Explore Mauritius
 
-Start beside the red coupe in Playa Sol. **Press E, the controller's top face button, or Enter on the touchscreen.** Drive straight to the first gold gate. Follow the gold line on the north-up radar, turn left at Ocean Drive and visit all eight gates in order. Slow down ahead of each turn. Each gate earns $250 in game points. The timer starts when you enter the car; pause and the map stop it. Your best completed time is stored in this browser when storage is available.
+- **Six Mauritian Towns**: Drive and walk across **Flic en Flac**, **Port Louis**, **Grand Baie**, **Curepipe**, **Mahébourg**, and **Belle Mare** (with streets and distances compressed to a ~2 km island scale).
+- **Signature Landmarks**: Visit the **Cap Malheureux Red-Roof Chapel**, **Canonniers Lighthouse**, **Port Louis Caudan & Container Harbour**, **Pieter Both**, **Le Morne Brabant**, and **Black River Reserve**.
+- **Five Driveable Vehicle Classes**: Enter parked vehicles across the towns or commandeer stopped road traffic at any time:
+  - `Moka GT Coupe` — high-speed asphalt sports coupe
+  - `Chamarel 4x4 SUV` — all-terrain 4x4 suited for steep slopes and off-road trails
+  - `Savanne Touring Sedan` — balanced four-door cruiser
+  - `Tamarin Utility Pickup` — rugged highland pickup
+  - `Caudan Transit Van` — harbour and commercial delivery van
+- **Five Multi-Mode Contracts**: Complete **West Coast Dispatch**, **Cap Malheureux Run**, **Black River Wildlife Survey**, **East Lagoon Express**, and the 8-gate **Tour de Maurice** island time trial. Contracts combine street driving, off-road reserve surveys, and on-foot deliveries, earn Mauritian Rupees (`Rs`), and can be switched or replayed anytime from the Pause menu (`Esc`). Best times and progress save locally when browser storage is available.
+- **Living Island**: Sidewalks and promenades feature **animated NPC pedestrians** who react and step aside for nearby vehicles and horns, alongside **four Mauritian wildlife species** — **Aldabra giant tortoises**, **Rusa deer**, soaring **white-tailed tropicbirds** (*paille-en-queue*), and **coastal dogs**.
+- **Dynamic Time of Day & Procedural Audio**: Cycle live lighting across `Morning`, `Noon`, `Golden Sunset`, and `Starlit Night` (complete with vehicle headlights, taillights, streetlamps, and lit town windows). Optional Web Audio synthesis generates class-specific engine tones, a dual-tone vehicle horn, and ambient Indian Ocean lagoon surf.
 
-You can stop, get out, walk around, and get back in the same coupe at any time. After the last gate, explore freely or choose **Restart run** from pause. **Recover** moves you and the car to the start without clearing gates or resetting the timer. Paint changes are cosmetic. Sound is off until you select the speaker. Landscape is recommended on phones.
+## Controls
 
-| Action | Keyboard / mouse | Standard gamepad | Touch |
+Start on the Flic en Flac promenade beside a parked `Moka GT Coupe`. Walk up to any parked or stopped vehicle and press **E** (`Y` on gamepad, **Enter** on touch) to get behind the wheel. Sound starts muted until toggled. Landscape orientation is recommended on phones.
+
+| Action | Keyboard / mouse | Standard gamepad | Mobile touch |
 | --- | --- | --- | --- |
-| Walk | WASD or arrows | Left stick | Left pad |
-| Look | Drag, Q / C | Right stick | Drag the scenery |
-| Sprint / jump | Shift / Space | RB / A | Run / Jump |
-| Enter / exit when stopped | E | Y (Triangle) | Enter / Exit |
-| Accelerate / reverse | W / S | RT / LT | Gas / pull pad down |
-| Steer / brake | A D / Space | Left stick / A | Left pad / Brake |
-| Island map / pause | M / Esc | View / Start | Radar / pause icon |
-| Recover / repaint | R / P | D-pad up / LB | Pause menu |
-| Sound | V | Speaker button in browser | Speaker |
+| Walk / move | `WASD` or Arrow keys | Left stick | Virtual joystick |
+| Look / camera | Drag canvas, `Q` / `C` | Right stick | Drag scenery |
+| Sprint | `Shift` | `RB` | Hold **Run** |
+| Jump (on foot) / Brake (driving) | `Space` | `A` (Cross) | **Jump** / **Brake** |
+| Enter / exit any parked or stopped vehicle | `E` | `Y` (Triangle) | **Enter** / **Exit** |
+| Accelerate / reverse | `W` / `S` or `↑` / `↓` | `RT` / `LT` | **Gas** / pull joystick down |
+| Steer | `A` / `D` or `←` / `→` | Left stick | Virtual joystick |
+| Horn | `H` | `X` (Square) or `L3` | **Horn** |
+| Cycle time of day | `T` | D-pad Down | HUD clock button |
+| Island atlas | `M` | View / Select | Tap radar minimap |
+| Pause & contracts | `Esc` | Start / Menu | Pause button |
+| Recover to road / start | `R` | D-pad Up | Pause menu → **Recover** |
+| Repaint current vehicle | `P` | `LB` | Pause menu → **Repaint** |
+| Toggle sound | `V` | HUD speaker button | HUD speaker button |
 
-Connect a standard-mapped gamepad and press a button after opening the game. Controller support depends on the browser and OS. This is a browser game, not a native console release. On older devices enable hardware acceleration. Gamepad support generally requires HTTPS or localhost.
+Connect a standard-mapped gamepad and press any button after opening the page. Gamepad support depends on the browser, OS, and secure context (`HTTPS` or `localhost`). Enable hardware acceleration on older devices.
 
 ## Develop and test
 
-1. Install Node.js 24 with npm. Run `npm ci` in the repository root.
-2. Run the **Play Costa Vera** VS Code task or `npm run dev` and open the printed local URL. To debug, use browser developer tools on the development page.
-3. Run `npm test` for road connectivity, walking, collisions, car movement, recovery, completion and replay. The full-course steering test removes traffic; another test covers the first gate with live traffic.
-4. Run `npm run build`, `npx playwright install chromium` and `npm run test:browser`. The tests start their own preview on port 4173 and exercise keyboard, emulated touch and a simulated Gamepad API in Chromium. To test a public deployment, set `GAME_URL` to the HTTPS site URL **with a trailing slash** first.
+1. Install **Node.js 24** with npm and run `npm ci` in the repository root.
+2. Run the **Play Mauritius** VS Code task or `npm run dev`, then open `http://127.0.0.1:5173/`.
+3. Run `npm test` to execute the headless simulation suite (road graph connectivity, walking, collisions, all 5 vehicle classes, traffic commandeering, NPCs, wildlife, multi-mode contracts, recovery, and time-trial completion).
+4. Run `npm run build`, `npx playwright install chromium`, and `npm run test:browser`. Playwright launches the built site on port `4173` and verifies keyboard, emulated mobile touch, and simulated Gamepad API play in Chromium. Set `GAME_URL` (with a trailing slash) to test a live HTTPS deployment.
 
-## Publish for free
+## Publish
 
-`npm run build` produces a portable static site in **dist**. Publish the **contents** of that directory, including materials, fonts and licenses. Use HTTP(S), not a double-clicked local HTML file. `npm run preview` serves the build locally.
+`npm run build` compiles TypeScript and outputs a self-contained static bundle with relative asset paths in `dist/`. Serve `dist/` over HTTP(S) (`npm run preview` locally) rather than opening `index.html` via `file://`.
 
-For GitHub Pages, push the project to the `main` branch of your repository and run `npm run deploy` from a Git-authenticated checkout. This rebuilds and publishes only the generated site to `gh-pages`. On first use, open [Pages settings](https://github.com/Chuah020704/GTA/settings/pages) and select **Deploy from a branch → gh-pages → /(root) → Save** if GitHub has not selected it automatically. The expected address for this repository is <https://chuah020704.github.io/GTA/>. Redeploy after source changes. Alternatively, upload the build to a static host such as [Cloudflare Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/).
+To publish to GitHub Pages, push your changes to `main` and run `npm run deploy` from a Git-authenticated checkout. This builds `dist/` and publishes it cleanly (with `.nojekyll` and synced dotfiles) to the `gh-pages` branch. In repository [Pages settings](https://github.com/Chuah020704/GTA/settings/pages), ensure **Deploy from a branch → gh-pages → /(root)** is selected. The live deployment URL for this repository is <https://chuah020704.github.io/GTA/>. You can also upload `dist/` directly to hosts such as Cloudflare Pages or Netlify.
 
 ## Assets and limits
 
-- The avatar, vehicle, facade patterns, scenery and sound synthesis were made for this game. It contains no extracted game files. Materials use scanned textures and environment reflections; models and driving are stylized, not a full-scale real-world simulation. Traffic is non-playable. There are no building interiors, swimming or multiplayer.
-- Coastline: public-domain [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 1:10m country outline via world-atlas, simplified and scaled locally. All towns, roads and routes are fictional.
-- [Poly Haven CC0](https://polyhaven.com/license) assets: [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Pavers](https://polyhaven.com/a/concrete_pavers), [Grass Path 2](https://polyhaven.com/a/grass_path_2), [Sand 01](https://polyhaven.com/a/sand_01), [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky). Optimized WebP files are included; `npm run assets` is only for recreating the assets, not regular builds.
-- Rendering: Three.js. Icons: Lucide. Fonts: Barlow and Barlow Condensed via Fontsource. Distribution notices are included with the build.
+- All character, vehicle, building, landmark, wildlife, and procedural Web Audio implementations were created specifically for this project with no extracted commercial game assets.
+- Streets, elevations, and town layouts are stylized to fit a ~2 km playable island rather than full-scale real-world geography. There are no building interiors, swimming, or multiplayer modes.
+- Coastline geometry is derived from public-domain [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 1:10m country outline data, simplified and scaled locally.
+- Surface and sky textures from [Poly Haven (CC0)](https://polyhaven.com/license): [Rock Face 03](https://polyhaven.com/a/rock_face_03) (`rock_face_03`), [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Pavers](https://polyhaven.com/a/concrete_pavers), [Grass Path 2](https://polyhaven.com/a/grass_path_2), [Sand 01](https://polyhaven.com/a/sand_01), and [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky). Optimized WebP textures are committed in `public/materials/`; `npm run assets` is only needed if regenerating textures from source.
+- Rendering: [Three.js](https://threejs.org/). Icons: [Lucide](https://lucide.dev/). Typography: Barlow and Barlow Condensed via [Fontsource](https://fontsource.org/). Third-party license notices are bundled with the build.

@@ -1,9 +1,19 @@
 import { clamp } from './island.ts'
 import type { Game, Input } from './game.ts'
 
-export type Action='enter'|'jump'|'map'|'pause'|'recover'|'sound'|'restart'|'paint'
-const keyboard:Record<string,Action>={KeyE:'enter',Space:'jump',KeyM:'map',Escape:'pause',KeyR:'recover',KeyV:'sound',KeyP:'paint'}
-export const deadzone=(x:number)=>Math.sign(x)*Math.max(0,(Math.abs(x)-.15)/.85)
+export type Action = 'enter' | 'jump' | 'map' | 'pause' | 'recover' | 'sound' | 'restart' | 'paint' | 'horn' | 'time'
+const keyboard: Record<string, Action> = {
+  KeyE: 'enter',
+  Space: 'jump',
+  KeyM: 'map',
+  Escape: 'pause',
+  KeyR: 'recover',
+  KeyV: 'sound',
+  KeyP: 'paint',
+  KeyH: 'horn',
+  KeyT: 'time',
+}
+export const deadzone = (x: number) => Math.sign(x) * Math.max(0, (Math.abs(x) - 0.15) / 0.85)
 export function controls(game:Game,action:(key:Action)=>void,active:()=>boolean){
   const keys=new Set<string>(), held=new Set<string>()
   const stick=document.querySelector<HTMLElement>('#stick')!,nub=stick.querySelector('span')!
@@ -59,7 +69,17 @@ export function controls(game:Game,action:(key:Action)=>void,active:()=>boolean)
     const pressed=(i:number)=>pad?.buttons[i]?.pressed??false
     const trigger=(i:number)=>pad?.buttons[i]?.value??0
     if(pad && (pad.buttons.some(b=>b.pressed) || pad.axes.some(a=>Math.abs(a)>.2))) setMode('pad')
-    const bindings:Record<number,Action>={0:'jump',3:'enter',4:'paint',8:'map',9:'pause',12:'recover'}
+    const bindings:Record<number,Action>={
+      0:'jump',
+      2:'horn',
+      3:'enter',
+      4:'paint',
+      8:'map',
+      9:'pause',
+      10:'horn',
+      12:'recover',
+      13:'time',
+    }
     for(const [i,key] of Object.entries(bindings)) if(pressed(+i)&&!padWas[+i]) action(key)
     padWas=pad?.buttons.map(b=>b.pressed)??[]
     const pan=axes(2)+has('KeyC')-has('KeyQ')

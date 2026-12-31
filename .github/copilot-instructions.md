@@ -1,12 +1,12 @@
 # Project setup
 
 - [x] Verify workspace instructions here.
-- [x] Clarify requirements: original open-world island game with walking, driving, three input modes and free static hosting.
+- [x] Clarify requirements: original open-world Mauritius island game with walking, multi-vehicle driving, three input modes and free static hosting.
 - [x] Scaffold the project: Vite and vanilla TypeScript in the workspace root.
-- [x] Customize the project: Mauritius-based island, character, coupe, traffic, eight gates, HUD, controls and tests.
+- [x] Customize the project: Mauritius — Open Island with six Mauritian towns and landmarks, five driveable vehicle classes, five multi-mode contracts, animated NPC pedestrians, four Mauritian wildlife species, dynamic day/night cycle, procedural audio, HUD, controls and tests.
 - [x] Install required extensions: none required.
 - [x] Compile the project: strict TypeScript, Vite static build, local fonts and materials.
-- [x] Create and run the VS Code task: Play Costa Vera on port 5173.
+- [x] Create and run the VS Code task: Play Mauritius on port 5173.
 - [x] Launch the production build without a debugger: Chromium keyboard, touch and gamepad tests.
 - [x] Document controls, testing and deployment in README.md.
 

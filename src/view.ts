@@ -1,87 +1,302 @@
 import * as T from 'three'
 import { buildCity } from './city.ts'
-import { coupe, person, trafficMesh } from './actors.ts'
+import {
+  createAnimal,
+  createPedestrian,
+  createVehicle,
+  person,
+  trafficVehicleMesh,
+  type VehicleRig,
+} from './actors.ts'
 import { landscape, materials } from './surfaces.ts'
 import { distance, ground, nearestRoad, obstacles, type Point } from './island.ts'
-import { paints, stops, type Game, type Pose } from './game.ts'
+import { paints, type Game, type Pose, type VehicleKind } from './game.ts'
 
-function floor(p:Point){
-  const r=nearestRoad(p).dist
-  return ground(p.x,p.z)+(r>7 && r<12.2?.06:.005)
+type VehicleSlot = {
+  id: number
+  kind: VehicleKind
+  plate: string
+  paintIndex: number
+  headlights: boolean
+  parkedReset: boolean
+  rig: VehicleRig
 }
-function pose(o:T.Object3D,p:Pose){o.position.set(p.x,floor(p),p.z);o.rotation.y=-p.yaw}
 
-export async function createView(canvas:HTMLCanvasElement){
-  const compact=matchMedia('(pointer:coarse)').matches
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.075,1700)
-  const renderer=new T.WebGLRenderer({canvas,antialias:!compact,powerPreference:'high-performance'})
-  renderer.shadowMap.enabled=true; renderer.shadowMap.type=T.PCFShadowMap
-  let resolution=compact?1:Math.min(devicePixelRatio,1.5)
-  function resize(){
-    camera.aspect=innerWidth/innerHeight
-    camera.fov=camera.aspect<1?67:57
+type PedestrianRig = {
+  root: T.Object3D
+  animate: (speed: number, scared: boolean, t: number, dt: number) => void
+}
+
+type AnimalRig = {
+  root: T.Object3D
+  animate: (speed: number, t: number, dt: number) => void
+}
+
+function floor(p: Point) {
+  const r = nearestRoad(p).dist
+  return ground(p.x, p.z) + (r > 7 && r < 12.2 ? 0.06 : 0.005)
+}
+
+function pose(o: T.Object3D, p: Pose) {
+  o.position.set(p.x, floor(p), p.z)
+  o.rotation.y = -p.yaw
+}
+
+export async function createView(canvas: HTMLCanvasElement) {
+  const touch = matchMedia('(pointer:coarse)').matches
+  const scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(58, 1, 0.075, 1700)
+  const renderer = new T.WebGLRenderer({ canvas, antialias: !touch, powerPreference: 'high-performance' })
+  const gl = renderer.getContext()
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info')
+  const gpu = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))
+  const software = /SwiftShader|Software|llvmpipe/i.test(gpu)
+  const compact = touch || software
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  let resolution = software ? 0.85 : touch ? 1 : Math.min(devicePixelRatio, 1.5)
+
+  function resize() {
+    camera.aspect = innerWidth / innerHeight
+    camera.fov = camera.aspect < 1 ? 67 : 57
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(resolution,Math.sqrt(2350000/(innerWidth*innerHeight))))
-    renderer.setSize(innerWidth,innerHeight,false)
+    renderer.setPixelRatio(Math.min(resolution, Math.sqrt(2350000 / (innerWidth * innerHeight))))
+    renderer.setSize(innerWidth, innerHeight, false)
   }
-  addEventListener('resize',resize);resize()
-  const tex=await materials(scene)
-  const lighting=landscape(scene,tex,compact)
-  const cull=buildCity(scene,tex,compact)
-  const player=person(),car=coupe()
-  scene.add(player.root,car.root)
-  const fleet=[0x124766,0xe8d9bb,0x8b2930,0x282d3d,0x96a3aa,0xd69213].map(trafficMesh)
-  const traffic:T.Mesh[]=[]
-  const gate=new T.Group(), gold=new T.MeshBasicMaterial({color:0xffbf30,side:T.DoubleSide})
-  const ring=new T.Mesh(new T.RingGeometry(8.8,9,72).rotateX(-Math.PI/2),gold)
-  const curtain=new T.Mesh(new T.CylinderGeometry(9,9,1.4,64,1,true),new T.ShaderMaterial({
-    transparent:true,depthWrite:false,side:T.DoubleSide,
-    vertexShader:`varying float opacity;void main(){opacity=(1.-uv.y)*.48;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying float opacity;void main(){gl_FragColor=vec4(1.,.72,.09,opacity);}`,
-  }))
-  curtain.position.y=.7;gate.add(ring,curtain);scene.add(gate)
-  const lookAt=new T.Vector3(),offset=new T.Vector3(),pin=new T.Vector3()
-  let t=0,slowTime=0,lastPaint=-1
-  function follow(g:Game){
-    const {x,z}=g.focus, {yaw,pitch,driving}=g
-    const shoulder=driving?0:camera.aspect<1?.82:.49
-    const dist=(driving?7.75:4.45)*(camera.aspect<1?1.31:1)
-    lookAt.set(x+Math.cos(yaw)*shoulder, floor(g.focus)+(driving?1.29:1.42+g.height*.55),z+Math.sin(yaw)*shoulder)
-    offset.set(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
-    let length=dist
-    for (let s=.4;s<dist;s+=.27) {
-      const u=lookAt.x+offset.x*s,v=lookAt.z+offset.z*s
-      if(obstacles.some(b=>Math.abs(b.x-u)<b.w/2+.21 && Math.abs(b.z-v)<b.d/2+.21)) {length=s-.18;break}
+  addEventListener('resize', resize)
+  resize()
+
+  const tex = await materials(scene)
+  const lighting = landscape(scene, tex, compact)
+  const cull = buildCity(scene, tex, compact)
+
+  const player = person()
+  scene.add(player.root)
+
+  const vehicleSlots: VehicleSlot[] = []
+  const trafficProtos = new Map<string, T.Mesh>()
+  const trafficSlots: Array<{ key: string; mesh: T.Mesh }> = []
+  const pedRigs: Array<PedestrianRig | undefined> = []
+  const animalRigs: Array<AnimalRig | undefined> = []
+
+  const gate = new T.Group()
+  const ringMat = new T.MeshBasicMaterial({ color: 0xffbf30, side: T.DoubleSide })
+  const ring = new T.Mesh(new T.RingGeometry(8.65, 9, 72).rotateX(-Math.PI / 2), ringMat)
+  const curtainUniforms = {
+    uColor: { value: new T.Color(0xffbf30) },
+    uPulse: { value: 1 },
+  }
+  const curtain = new T.Mesh(
+    new T.CylinderGeometry(9, 9, 1.8, 64, 1, true),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      uniforms: curtainUniforms,
+      vertexShader: `varying float opacity;void main(){opacity=(1.-uv.y)*.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `uniform vec3 uColor;uniform float uPulse;varying float opacity;void main(){gl_FragColor=vec4(uColor,opacity*uPulse);\n#include <colorspace_fragment>\n}`,
+    }),
+  )
+  curtain.position.y = 0.9
+  gate.add(ring, curtain)
+  scene.add(gate)
+  let lastGateColor = 0xffbf30
+
+  const lookAt = new T.Vector3()
+  const offset = new T.Vector3()
+  const pin = new T.Vector3()
+  let t = 0
+  let slowTime = 0
+
+  function follow(g: Game) {
+    const { x, z } = g.focus
+    const { yaw, pitch, driving } = g
+    const largeVehicle = driving && (g.vehicleKind === 'suv' || g.vehicleKind === 'pickup' || g.vehicleKind === 'van')
+    const shoulder = driving ? 0 : camera.aspect < 1 ? 0.82 : 0.49
+    const baseDist = driving ? 7.75 * (largeVehicle ? 1.08 : 1) : 4.45
+    const dist = baseDist * (camera.aspect < 1 ? 1.31 : 1)
+    const lookHeight = driving ? (largeVehicle ? 1.48 : 1.29) : 1.42 + g.height * 0.55
+
+    lookAt.set(x + Math.cos(yaw) * shoulder, floor(g.focus) + lookHeight, z + Math.sin(yaw) * shoulder)
+    offset.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+
+    let length = dist
+    for (let s = 0.4; s < dist; s += 0.27) {
+      const u = lookAt.x + offset.x * s
+      const v = lookAt.z + offset.z * s
+      if (obstacles.some((b) => Math.abs(b.x - u) < b.w / 2 + 0.21 && Math.abs(b.z - v) < b.d / 2 + 0.21)) {
+        length = s - 0.18
+        break
+      }
     }
-    camera.position.copy(lookAt).addScaledVector(offset,length)
-    camera.position.y=Math.max(ground(camera.position.x,camera.position.z)+.45,camera.position.y)
+    camera.position.copy(lookAt).addScaledVector(offset, length)
+    camera.position.y = Math.max(ground(camera.position.x, camera.position.z) + 0.45, camera.position.y)
     camera.lookAt(lookAt)
   }
-  return (game:Game,dt:number,braking:boolean)=>{
-    t+=dt
-    if(dt>.041 && dt<.2) slowTime+=dt
-    else slowTime=Math.max(0,slowTime-dt*.5)
-    if(slowTime>3 && resolution>.75){resolution=Math.max(.75,resolution*.8);resize();slowTime=0}
-    if(lastPaint!==game.paint){lastPaint=game.paint;car.paint.color.set(paints[game.paint])}
-    player.root.visible=!game.driving
-    if (player.root.visible){
-      pose(player.root,game.human);player.root.position.y+=game.height
-      player.animate(game.walking,game.height,t,dt)
+
+  return (game: Game, dt: number, braking: boolean): { left: number; top: number } | null => {
+    t += dt
+    if (dt > 0.041 && dt < 0.2) slowTime += dt
+    else slowTime = Math.max(0, slowTime - dt * 0.5)
+    if (slowTime > 3 && resolution > 0.75) {
+      resolution = Math.max(0.75, resolution * 0.8)
+      resize()
+      slowTime = 0
     }
-    pose(car.root,game.car);car.animate(game.speed,game.steering,braking,dt)
-    game.traffic.forEach((p,i)=>{
-      if(!traffic[i]) {traffic[i]=fleet[i%fleet.length].clone();scene.add(traffic[i])}
-      const o=traffic[i];o.visible=distance(game.focus,p)<230
-      if(o.visible){o.position.set(p.x,.012,p.z);o.rotation.y=-p.yaw}
-    })
+
+    player.root.visible = !game.driving
+    if (player.root.visible) {
+      pose(player.root, game.human)
+      player.root.position.y += game.height
+      player.animate(game.walking, game.height, t, dt)
+    }
+
+    while (vehicleSlots.length > game.vehicles.length) {
+      const removed = vehicleSlots.pop()
+      if (removed) scene.remove(removed.rig.root)
+    }
+
+    for (let i = 0; i < game.vehicles.length; i++) {
+      const v = game.vehicles[i]!
+      const isDriven = game.driving && i === game.activeVehicle
+      const visible = isDriven || distance(game.focus, v) < 260
+      let slot = vehicleSlots[i]
+      if (!visible) {
+        if (slot) slot.rig.root.visible = false
+        continue
+      }
+      if (!slot || slot.id !== v.id || slot.kind !== v.kind || slot.plate !== v.plate) {
+        if (slot) scene.remove(slot.rig.root)
+        const rig = createVehicle(v.kind, v.plate)
+        rig.paint.color.set(paints[v.paintIndex] ?? paints[0]!)
+        rig.setHeadlights(false)
+        rig.animate(0, 0, false, 0)
+        scene.add(rig.root)
+        slot = {
+          id: v.id,
+          kind: v.kind,
+          plate: v.plate,
+          paintIndex: v.paintIndex,
+          headlights: false,
+          parkedReset: true,
+          rig,
+        }
+        vehicleSlots[i] = slot
+      } else if (slot.paintIndex !== v.paintIndex) {
+        slot.paintIndex = v.paintIndex
+        slot.rig.paint.color.set(paints[v.paintIndex] ?? paints[0]!)
+      }
+
+      slot.rig.root.visible = true
+
+      const lightsOn = isDriven && game.isNight
+      if (slot.headlights !== lightsOn) {
+        slot.headlights = lightsOn
+        slot.rig.setHeadlights(lightsOn)
+      }
+
+      pose(slot.rig.root, v)
+      if (isDriven) {
+        slot.rig.animate(game.speed, game.steering, braking, dt)
+        slot.parkedReset = false
+      } else if (!slot.parkedReset) {
+        slot.rig.animate(0, 0, false, 0)
+        slot.parkedReset = true
+      }
+    }
+
+    for (let i = 0; i < game.traffic.length; i++) {
+      const p = game.traffic[i]!
+      const key = `${p.kind}:${p.color}`
+      let slot = trafficSlots[i]
+      if (!slot || slot.key !== key) {
+        if (slot) scene.remove(slot.mesh)
+        let proto = trafficProtos.get(key)
+        if (!proto) {
+          const built: T.Mesh = trafficVehicleMesh(p.kind, p.color)
+          trafficProtos.set(key, built)
+          proto = built
+        }
+        const mesh = proto.clone()
+        scene.add(mesh)
+        slot = { key, mesh }
+        trafficSlots[i] = slot
+      }
+      slot.mesh.visible = distance(game.focus, p) < 235
+      if (slot.mesh.visible) {
+        slot.mesh.position.set(p.x, floor(p), p.z)
+        slot.mesh.rotation.y = -p.yaw
+      }
+    }
+
+    for (let i = 0; i < game.pedestrians.length; i++) {
+      const ped = game.pedestrians[i]!
+      const near = distance(game.focus, ped) < 165
+      let rig = pedRigs[i]
+      if (!near) {
+        if (rig) rig.root.visible = false
+        continue
+      }
+      if (!rig) {
+        const built: PedestrianRig = createPedestrian(ped.seed)
+        scene.add(built.root)
+        pedRigs[i] = built
+        rig = built
+      }
+      rig.root.visible = true
+      pose(rig.root, ped)
+      rig.animate(ped.speed, ped.scared > 0, t, dt)
+    }
+
+    for (let i = 0; i < game.animals.length; i++) {
+      const a = game.animals[i]!
+      const maxDist = a.kind === 'bird' ? 290 : 195
+      const near = distance(game.focus, a) < maxDist
+      let rig = animalRigs[i]
+      if (!near) {
+        if (rig) rig.root.visible = false
+        continue
+      }
+      if (!rig) {
+        const built: AnimalRig = createAnimal(a.kind, a.seed)
+        scene.add(built.root)
+        animalRigs[i] = built
+        rig = built
+      }
+      rig.root.visible = true
+      rig.root.position.set(a.x, ground(a.x, a.z) + a.y + (a.y === 0 ? 0.01 : 0), a.z)
+      rig.root.rotation.y = -a.yaw
+      rig.root.rotation.z = a.kind === 'bird' ? Math.sin(t * 1.3 + a.seed) * 0.22 : 0
+      rig.animate(a.speed, t, dt)
+    }
+
     follow(game)
-    gate.visible=game.driving && !game.finished
-    if(gate.visible){const p=stops[game.next];gate.position.set(p.x,.096,p.z)}
-    cull(lookAt);lighting(t,lookAt,camera);renderer.render(scene,camera)
+
+    const step = game.currentStep
+    gate.visible = Boolean(step)
+    if (step) {
+      const isFoot = step.mode === 'foot'
+      const hex = isFoot ? 0x38e8b0 : 0xffbf30
+      if (lastGateColor !== hex) {
+        lastGateColor = hex
+        ringMat.color.setHex(hex)
+        curtainUniforms.uColor.value.setHex(hex)
+      }
+      curtainUniforms.uPulse.value = 0.88 + 0.12 * Math.sin(t * 3.4)
+      const rScale = step.radius / 9
+      gate.position.set(step.x, ground(step.x, step.z) + 0.09, step.z)
+      gate.scale.set(rScale, isFoot ? 1.15 : 1, rScale)
+    }
+
+    cull(lookAt, game.isNight)
+    lighting(t, lookAt, camera, game.dayTime)
+    renderer.render(scene, camera)
+
     if (!game.target) return null
-    const target=game.target
-    pin.set(target.x,floor(target)+(game.driving?4:1.88),target.z).project(camera)
-    if(pin.z>1 || pin.z< -1) return null
-    return {left:(pin.x+1)*50,top:(1-pin.y)*50}
+    const target = game.target
+    const targetingVehicle = !game.driving && step?.mode === 'drive'
+    pin.set(target.x, floor(target) + (targetingVehicle ? 1.88 : game.driving ? 4 : 2.35), target.z).project(camera)
+    if (pin.z > 1 || pin.z < -1) return null
+    return { left: (pin.x + 1) * 50, top: (1 - pin.y) * 50 }
   }
 }
