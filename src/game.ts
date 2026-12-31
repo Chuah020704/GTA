@@ -5,6 +5,7 @@ import {
   distance,
   ground,
   harbour,
+  isWater,
   lighthouse,
   nearestRoad,
   point,
@@ -13,6 +14,7 @@ import {
   towns,
   type Point,
 } from './island.ts'
+import { interactionRadius, places, room, strangers, type Place } from './places.ts'
 
 export type VehicleKind = 'coupe' | 'suv' | 'sedan' | 'pickup' | 'van'
 export type AnimalKind = 'tortoise' | 'deer' | 'bird' | 'dog'
@@ -98,6 +100,8 @@ export type TrafficCar = Pose & {
   pace: number
   pose: (n: number) => Pose
   yieldTimer: number
+  stopped: boolean
+  owner?: Pedestrian
 }
 
 export type Pedestrian = Pose & {
@@ -126,6 +130,7 @@ export type Animal = Pose & {
 }
 
 export type MissionStep = {
+  interaction?: Place | typeof strangers[number]
   name: string
   detail: string
   x: number
@@ -156,6 +161,11 @@ export const stops = [
   { name: 'Central Plateau Highway', x: 40, z: 100 },
   { name: 'Flic en Flac Promenade', x: -642, z: 190 },
 ]
+
+function visit(interaction: NonNullable<MissionStep['interaction']>, detail: string, reward: number): MissionStep {
+  const { name, x, z } = interaction
+  return { interaction, name, detail, reward, x, z, mode: 'foot', radius: interactionRadius }
+}
 
 export const missions: Mission[] = [
   {
@@ -327,6 +337,35 @@ export const missions: Mission[] = [
       reward: 2500,
     })),
   },
+  {
+    id: 'fruit-run', title: 'Fresh off the Cart', region: 'Flic en Flac', timed: false,
+    summary: 'Help Asha collect fresh fruit for the promenade stall.',
+    steps: [
+      visit(strangers[0]!, 'Talk to Asha on the promenade', 250),
+      visit(places[0]!, 'Collect the fruit at the counter inside the fruit bar', 500),
+      visit(strangers[0]!, 'Hand the fruit to Asha', 1000),
+    ],
+  },
+  {
+    id: 'grid-check', title: 'Power Lines', region: 'Flic en Flac → Port Louis', timed: false,
+    summary: 'Help Dev compare power readings from the coast and harbour.',
+    steps: [
+      visit(strangers[1]!, 'Meet Dev outside the plant', 500),
+      visit(places[1]!, 'Read the west coast monitor inside', 750),
+      { ...stops[1]!, detail: 'Take the plateau road through Curepipe', mode: 'drive', radius: 12, reward: 1500 },
+      visit(places[4]!, 'Check the harbour monitor inside', 1500),
+      visit(strangers[3]!, 'Give Ravi the readings', 1000),
+    ],
+  },
+  {
+    id: 'tea-delivery', title: 'Tea by the Lagoon', region: 'Curepipe → Belle Mare', timed: false,
+    summary: 'Bring a highland tea sample to Mira on the east coast.',
+    steps: [
+      visit(places[2]!, 'Pick up tea at the counter inside', 750),
+      { ...stops[3]!, detail: 'Drive to Belle Mare', mode: 'drive', radius: 12, reward: 2000 },
+      visit(strangers[2]!, 'Deliver the tea to Mira', 1500),
+    ],
+  },
 ]
 
 const TRAFFIC_COLORS = [0xf2ece2, 0x245cc4, 0x334155, 0xd9381e, 0x00a89c, 0xeab308, 0x6d2e46, 0x94a3b8]
@@ -421,6 +460,7 @@ function makeTraffic(): TrafficCar[] {
         length,
         pace: 8.4 + town * 0.55 + (i % 3) * 0.45,
         yieldTimer: 0,
+        stopped: false,
       }
     })
   })
@@ -512,7 +552,7 @@ function makeAnimals(): Animal[] {
     }
   }
 
-  // 8 Aldabra giant tortoises in coastal & lowland nature parks
+  // Aldabra giant tortoises in coastal & lowland nature parks
   addGround(
     'tortoise',
     [
@@ -524,11 +564,12 @@ function makeAnimals(): Animal[] {
       [-635, 485, 10],
       [-285, 535, 14],
       [-270, 550, 14],
+      [-660, 213, 8], [-662, 239, 8], [-661, 305, 9], [814, 95, 12],
     ],
     0.35,
   )
 
-  // 10 Mauritian Rusa deer in Highland meadows, Black River foothills & Moka range
+  // Mauritian Rusa deer in Highland meadows, Black River foothills & Moka range
   addGround(
     'deer',
     [
@@ -542,11 +583,12 @@ function makeAnimals(): Animal[] {
       [305, -245, 22],
       [325, -235, 22],
       [295, -260, 20],
+      [225, 395, 24], [241, 411, 24], [256, 401, 24], [-475, 560, 24],
     ],
     1.1,
   )
 
-  // 14 White-tailed tropicbirds (Paille-en-queue) soaring over lagoons, cliffs & harbour
+  // White-tailed tropicbirds (Paille-en-queue) soaring over lagoons, cliffs & harbour
   const birdHomes: Array<[number, number, number]> = [
     [-675, 250, 42],
     [-685, 360, 46],
@@ -562,6 +604,7 @@ function makeAnimals(): Animal[] {
     [420, 790, 44],
     [280, -220, 50],
     [795, 60, 44],
+    [-653, 215, 28], [-700, 230, 31], [256, 415, 47], [830, 90, 35],
   ]
   for (const [bx, bz, radius] of birdHomes) {
     const phase = rand() * Math.PI * 2
@@ -585,7 +628,7 @@ function makeAnimals(): Animal[] {
     })
   }
 
-  // 6 friendly island coastal dogs along beaches and waterfronts
+  // Friendly island coastal dogs along beaches and waterfronts
   addGround(
     'dog',
     [
@@ -595,6 +638,7 @@ function makeAnimals(): Animal[] {
       [285, -866, 14],
       [-173, 730, 16],
       [782, 115, 16],
+      [-656, 201, 12], [-655, 287, 12], [793, 72, 14], [105, -871, 15],
     ],
     1.85,
   )
@@ -631,6 +675,11 @@ export class Game {
   traffic: TrafficCar[] = makeTraffic()
   pedestrians: Pedestrian[] = makePedestrians()
   animals: Animal[] = makeAnimals()
+  interior: Place | undefined
+  private outside = spawn()
+  boostSeconds = 0
+  private vx = 0
+  private vz = 0
 
   driving = false
   speed = 0
@@ -684,6 +733,7 @@ export class Game {
   }
 
   get nearbyVehicle(): WorldVehicle | undefined {
+    if (this.interior) return undefined
     let bestVeh: WorldVehicle | undefined
     let bestDist = 5.8
     for (const v of this.vehicles) {
@@ -700,6 +750,7 @@ export class Game {
     let bestCar: TrafficCar | undefined
     let bestDist = 4.6
     for (const t of this.traffic) {
+      if (!t.stopped && t.yieldTimer <= 0) continue
       const d = distance(this.human, t)
       if (d < bestDist) {
         bestDist = d
@@ -718,7 +769,16 @@ export class Game {
   }
 
   get nearCoast(): boolean {
-    return shore(this.focus.x, this.focus.z) < 85
+    const p = this.interior ?? this.focus
+    return shore(p.x, p.z) < 85
+  }
+
+  get inWater(): boolean {
+    return !this.interior && isWater(this.focus)
+  }
+
+  get swimming(): boolean {
+    return !this.driving && this.inWater
   }
 
   get allComplete(): boolean {
@@ -748,14 +808,45 @@ export class Game {
     this.stepIndex = value
   }
 
+  get entryVehicle(): WorldVehicle | TrafficCar | undefined {
+    if (this.interior || this.driving || this.height !== 0) return undefined
+    const parked = this.nearbyVehicle
+    const traffic = this.nearestCommandeerTraffic()
+    return traffic && (!parked || distance(this.human, traffic) < distance(this.human, parked)) ? traffic : parked
+  }
+
   get canEnter(): boolean {
-    return !this.driving && this.height === 0 && Boolean(this.nearbyVehicle || this.nearestCommandeerTraffic())
+    return !this.interactionLabel && Boolean(this.entryVehicle)
+  }
+
+  private get action() {
+    if (this.driving || this.height !== 0) return undefined
+    const place = this.interior
+    if (place) {
+      if (distance(this.human, room.exit) <= room.radius) return { type: 'exit', place, label: 'Exit ' + place.name } as const
+      if (distance(this.human, room.counter) > room.radius) return undefined
+      const job = this.currentStep?.interaction === place
+      const label = place.kind === 'plant' ? 'Read grid monitor' : job ? 'Collect order' : 'Buy juice • Rs 100 • 60s sprint boost'
+      return { type: 'counter', place, label } as const
+    }
+    const person = strangers.find(s => distance(this.human, s) <= interactionRadius)
+    if (person) return { type: 'talk', person, label: `Talk to ${person.name}` } as const
+    const door = places.find(p => distance(this.human, p) <= interactionRadius && this.human.x < p.x + 2)
+    if (door) return { type: 'enter', place: door, label: `Enter ${door.name}` } as const
+    return undefined
+  }
+
+  get interactionLabel(): string | undefined {
+    return this.action?.label
   }
 
   get target(): Point | undefined {
     const step = this.currentStep
+    if (this.interior) return step?.interaction === this.interior ? room.counter : room.exit
     if (!step) return undefined
-    if (step.mode === 'drive' && !this.driving) return this.nearbyVehicle ?? this.car
+    if (step.mode === 'drive' && !this.driving) {
+      return this.entryVehicle ?? this.vehicles.reduce((a, b) => distance(this.human, a) <= distance(this.human, b) ? a : b, this.car)
+    }
     return step
   }
 
@@ -771,6 +862,7 @@ export class Game {
   }
 
   honk() {
+    if (this.interior) return
     this.hornTimer = 0.35
     const origin = this.focus
     for (const ped of this.pedestrians) {
@@ -800,10 +892,12 @@ export class Game {
   }
 
   jump() {
-    if (!this.driving && this.height === 0) this.vertical = 5.2
+    if (!this.driving && !this.interior && !this.swimming && this.height === 0) this.vertical = 5.2
   }
 
   recover() {
+    this.interior = undefined
+    this.vx = this.vz = 0
     this.activeVehicle = 0
     Object.assign(this.vehicles[0]!, parked())
     this.human = spawn()
@@ -816,6 +910,7 @@ export class Game {
   }
 
   restart() {
+    this.boostSeconds = 0
     this.vehicles = makeVehicles()
     this.recover()
     if (this.allComplete) {
@@ -831,61 +926,96 @@ export class Game {
     this.notify(`New run • ${title}`)
   }
 
+  // Each traffic slot can leave one driver on the pavement, even after repeated takeovers.
+  private leaveDriver(t: TrafficCar) {
+    const sideX = Math.cos(t.yaw), sideZ = Math.sin(t.yaw)
+    const at = (offset: number) => point(t.x + sideX * offset, t.z + sideZ * offset)
+    const clear = (p: Point) => !blocked(p.x, p.z, .4) &&
+      !this.vehicles.some(v => overlapsVehicle(p, v, VEHICLE_SPECS[v.kind], .44)) &&
+      !this.traffic.some(v => v !== t && overlapsVehicle(p, v, VEHICLE_SPECS[v.kind], .44)) &&
+      !strangers.some(s => distance(p, s) < .75)
+    const side = [1, -1].find(s => clear(at(s * 2.1)) && clear(at(s * 6.7)))
+    if (!side) return
+    const start = at(side * 2.1), pavement = at(side * 6.7)
+    const heading = t.yaw
+    const direction = forward(heading)
+    const pose = (n: number) => {
+      const along = n < 10 ? n - 5 : 15 - n
+      return { x: pavement.x + along * direction.x, z: pavement.z + along * direction.z,
+        yaw: heading + (n < 10 ? 0 : Math.PI) }
+    }
+    const owner: Pedestrian = {
+      ...start, yaw: t.yaw + side * Math.PI / 2, seed: 710 + this.traffic.indexOf(t),
+      baseSpeed: 1.5, speed: 0, scared: 1.2, pause: 2, evadeX: side * sideX, evadeZ: side * sideZ,
+      n: 5, length: 20, pose,
+    }
+    if (t.owner) Object.assign(t.owner, owner)
+    else {
+      this.pedestrians.push(owner)
+      t.owner = owner
+    }
+  }
+
   interact() {
+    const action = this.action
+    if (action) {
+      if (action.type === 'talk') {
+        this.notify(`${action.person.name}: ${action.person.line}`)
+        this.checkMissionProgress(action.person)
+      } else if (action.type === 'counter') {
+        if (this.currentStep?.interaction === action.place) this.checkMissionProgress(action.place)
+        else if (action.place.kind === 'plant') this.notify(`Grid online • ${this.isNight ? 'Night' : 'Day'} supply`)
+        else if (this.cash < 100) this.notify('Need Rs 100 for juice')
+        else {
+          this.cash -= 100
+          this.boostSeconds += 60
+          this.notify('Fresh juice • Faster sprint for 60 more seconds')
+        }
+      } else {
+        const entering = action.type === 'enter'
+        if (entering) this.outside = { ...this.human, yaw: -Math.PI / 2 }
+        this.interior = entering ? action.place : undefined
+        this.human = entering ? { x: 0, z: 3.05, yaw: 0 } : this.outside
+        this.yaw = this.human.yaw
+        this.vx = this.vz = this.walking = this.vertical = this.orbit = 0
+        this.notify(entering ? `${action.place.name} • Walk to the back to interact` : 'Back outside')
+      }
+      return
+    }
+    if (this.interior) return
     if (!this.driving) {
       if (this.height !== 0) return
-      let targetVeh = this.nearbyVehicle
-      if (!targetVeh) {
-        const trafficHit = this.nearestCommandeerTraffic()
-        if (trafficHit) {
-          const plate = `${1000 + this.nextPlateSeq * 37} MR 26`
-          this.nextPlateSeq++
-          if (this.vehicles.length < 22) {
-            const id = this.vehicles.length
-            targetVeh = {
-              id,
-              kind: trafficHit.kind,
-              x: trafficHit.x,
-              z: trafficHit.z,
-              yaw: trafficHit.yaw,
-              paintIndex: colorToPaintIndex(trafficHit.color),
-              plate,
-            }
-            this.vehicles.push(targetVeh)
-          } else {
-            const reuse = this.vehicles[this.vehicles.length - 1]!
-            Object.assign(reuse, {
-              kind: trafficHit.kind,
-              x: trafficHit.x,
-              z: trafficHit.z,
-              yaw: trafficHit.yaw,
-              paintIndex: colorToPaintIndex(trafficHit.color),
-              plate,
-            })
-            targetVeh = reuse
-          }
-          trafficHit.n = (trafficHit.n + trafficHit.length * 0.5) % trafficHit.length
-          Object.assign(trafficHit, trafficHit.pose(trafficHit.n))
-          trafficHit.yieldTimer = 0
-        }
-      }
-
-      if (!targetVeh) {
+      const entry = this.entryVehicle
+      if (!entry) {
         this.notify('Move closer to a vehicle')
         return
       }
-
-      this.activeVehicle = targetVeh.id
+      if ('id' in entry) this.activeVehicle = entry.id
+      else {
+        this.leaveDriver(entry)
+        const { kind, x, z, yaw, color } = entry
+        const id = Math.min(this.vehicles.length, 21)
+        const plate = `${1000 + this.nextPlateSeq++ * 37} MR 26`
+        this.vehicles[id] = { id, kind, x, z, yaw, paintIndex: colorToPaintIndex(color), plate }
+        this.activeVehicle = id
+        entry.n = (entry.n + entry.length * 0.43) % entry.length
+        Object.assign(entry, entry.pose(entry.n))
+        entry.yieldTimer = 0
+        entry.stopped = false
+      }
       this.driving = true
       this.yaw = this.car.yaw
       this.pitch = 0.22
       this.orbit = 0
       this.speed = 0
       this.steering = 0
-      this.walking = this.height = this.vertical = 0
+      this.vx = this.vz = this.walking = this.height = this.vertical = 0
 
       const spec = this.vehicleSpec
-      if (!this.started) {
+      if (!('id' in entry)) {
+        this.started = true
+        this.notify(`Took ${spec.name} • ${this.car.plate}`)
+      } else if (!this.started) {
         this.started = true
         const mission = this.currentMission
         this.notify(mission ? `${mission.title} • Driving ${spec.name}` : `Driving ${spec.name}`)
@@ -904,8 +1034,9 @@ export class Game {
     for (const side of [-1, 1]) {
       const p = { x: x + doorOffset * side * Math.cos(yaw), z: z + doorOffset * side * Math.sin(yaw), yaw }
       if (
-        blocked(p.x, p.z, 0.32) ||
-        shore(p.x, p.z) < 3 ||
+        blocked(p.x, p.z, 0.32, true) ||
+        strangers.some(s => distance(s, p) < 0.65) ||
+        this.pedestrians.some(s => distance(s, p) < 0.65) ||
         this.vehicles.some((v) => v !== this.car && overlapsVehicle(p, v, VEHICLE_SPECS[v.kind], 0.35)) ||
         this.traffic.some((t) => overlapsVehicle(p, t, VEHICLE_SPECS[t.kind], 0.4))
       ) {
@@ -936,6 +1067,11 @@ export class Game {
     this.dayTime = (this.dayTime + dt / 55) % 24
 
     if (this.started && !this.finished) this.elapsed += dt
+    this.boostSeconds = Math.max(0, this.boostSeconds - dt)
+    if (this.interior) {
+      this.walk(input, dt)
+      return
+    }
 
     this.stepTraffic(dt)
     if (this.driving) this.drive(input, dt)
@@ -959,8 +1095,23 @@ export class Game {
     ped.pause = 0
   }
 
+  private sidestep(ped: Pedestrian, actor: Pose) {
+    if (ped.scared > 0) return
+    const x = Math.cos(actor.yaw), z = Math.sin(actor.yaw)
+    const side = (ped.x - actor.x) * x + (ped.z - actor.z) * z < 0 ? -1 : 1
+    for (const sign of [side, -side]) {
+      if (blocked(ped.x + sign * x * 2, ped.z + sign * z * 2, 0.35)) continue
+      ped.evadeX = sign * x
+      ped.evadeZ = sign * z
+      ped.scared = 0.75
+      ped.pause = 0
+      break
+    }
+  }
+
   private stepTraffic(dt: number) {
     for (const t of this.traffic) {
+      t.stopped = true
       if (t.yieldTimer > 0) {
         t.yieldTimer = Math.max(0, t.yieldTimer - dt)
         continue
@@ -968,7 +1119,7 @@ export class Game {
       const n = (t.n + t.pace * dt) % t.length
       const p = t.pose(n)
       const ahead = t.pose((n + 4.8) % t.length)
-      if (!this.driving && distance(ahead, this.human) < 4.4) continue
+      if (!this.driving && distance(p, this.human) < 3.9) continue
       if (this.vehicles.some((v) => distance(ahead, v) < 5.2)) continue
       if (
         this.traffic.some(
@@ -977,8 +1128,13 @@ export class Game {
       ) {
         continue
       }
-      if (this.pedestrians.some((ped) => distance(ahead, ped) < 3.6)) continue
+      const walker = this.pedestrians.find(ped => overlapsVehicle(ped, p, VEHICLE_SPECS[t.kind], 0.8))
+      if (walker) {
+        this.sidestep(walker, t)
+        continue
+      }
       if (this.animals.some((a) => a.y < 2 && distance(ahead, a) < 3.8)) continue
+      t.stopped = false
       t.n = n
       Object.assign(t, p)
     }
@@ -986,10 +1142,11 @@ export class Game {
 
   private stepPedestrians(dt: number) {
     for (const ped of this.pedestrians) {
+      if (!this.driving && distance(this.human, ped) < 0.85) this.sidestep(ped, this.human)
       if (this.driving) {
         const dCar = distance(ped, this.car)
         if ((Math.abs(this.speed) > 8 && dCar < 6.5) || (Math.abs(this.speed) > 1.8 && dCar < 3.1)) {
-          this.startlePedestrian(ped, this.car)
+          this.sidestep(ped, this.car)
         }
       }
 
@@ -998,20 +1155,13 @@ export class Game {
         ped.speed = 3.6
         const nx = ped.x + ped.evadeX * ped.speed * dt
         const nz = ped.z + ped.evadeZ * ped.speed * dt
-        if (!blocked(nx, nz, 0.35) && shore(nx, nz) > 5.5 && nearestRoad(point(nx, nz)).dist > 5.8) {
+        if (!blocked(nx, nz, 0.35) && shore(nx, nz) > 5.5) {
           ped.x = nx
           ped.z = nz
           ped.yaw = Math.atan2(ped.evadeX, -ped.evadeZ)
           continue
         }
-        const n = (ped.n + ped.speed * dt) % ped.length
-        const target = ped.pose(n)
-        if (!blocked(target.x, target.z, 0.35) && shore(target.x, target.z) > 5.5) {
-          ped.n = n
-          ped.x = approach(ped.x, target.x, ped.speed * dt)
-          ped.z = approach(ped.z, target.z, ped.speed * dt)
-          ped.yaw = target.yaw
-        }
+        ped.speed = ped.scared = 0
         continue
       }
 
@@ -1183,10 +1333,10 @@ export class Game {
     a.speed = 0
   }
 
-  private checkMissionProgress() {
+  private checkMissionProgress(interaction?: MissionStep['interaction']) {
     const mission = this.currentMission
     const step = this.currentStep
-    if (!mission || !step) return
+    if (!mission || !step || step.interaction !== interaction) return
 
     if (step.mode === 'foot' && this.driving) {
       if (
@@ -1203,7 +1353,7 @@ export class Game {
     if (step.mode === 'drive' && !this.driving) return
 
     const actor = this.focus
-    if (distance(actor, step) >= step.radius) return
+    if (!interaction && distance(actor, step) >= step.radius) return
 
     if (!this.started) this.started = true
     this.cash += step.reward
@@ -1245,35 +1395,33 @@ export class Game {
     const { human: p, yaw } = this
     const f = forward(yaw)
     const magnitude = Math.hypot(input.steer, input.throttle)
-    const velocity = (input.sprint ? 7.6 : 3.5) / Math.max(1, magnitude)
-    const dx = (f.x * input.throttle - f.z * input.steer) * velocity
-    const dz = (f.z * input.throttle + f.x * input.steer) * velocity
+    const sprint = this.boostSeconds > 0 ? 9.5 : 7.6
+    const pace = this.swimming ? (input.sprint ? 3 : 2) : input.sprint ? sprint : 3.5
+    const velocity = pace / Math.max(1, magnitude)
+    const ax = (f.x * input.throttle - f.z * input.steer) * velocity - this.vx
+    const az = (f.z * input.throttle + f.x * input.steer) * velocity - this.vz
+    const blend = Math.min(1, (magnitude ? 26 : 32) * dt / (Math.hypot(ax, az) || 1))
+    this.vx += ax * blend
+    this.vz += az * blend
 
-    const clear = (x: number, z: number) =>
-      !blocked(x, z, 0.3) &&
-      shore(x, z) > 1.8 &&
+    const clear = (x: number, z: number) => this.interior
+      ? Math.abs(x) <= room.halfWidth - room.margin && z >= -room.halfDepth + room.margin &&
+        z <= room.halfDepth - room.margin
+      : !blocked(x, z, 0.3, true) &&
       Math.abs(ground(x, z) - ground(p.x, p.z)) < 1.3 &&
       !this.vehicles.some((v) => overlapsVehicle({ x, z }, v, VEHICLE_SPECS[v.kind], 0.25)) &&
       !this.traffic.some((t) => overlapsVehicle({ x, z }, t, VEHICLE_SPECS[t.kind], 0.27)) &&
+      !strangers.some(s => distance(s, { x, z }) < 0.62) &&
       !this.pedestrians.some((ped) => Math.hypot(x - ped.x, z - ped.z) < 0.62) &&
       !this.animals.some((a) => a.kind === 'tortoise' && Math.hypot(x - a.x, z - a.z) < 0.85)
 
-    let moved = false
-    if (dx && clear(p.x + dx * dt, p.z)) {
-      p.x += dx * dt
-      moved = true
-    }
-    if (dz && clear(p.x, p.z + dz * dt)) {
-      p.z += dz * dt
-      moved = true
-    }
-    if (moved && input.sprint) {
-      for (const ped of this.pedestrians) {
-        if (Math.hypot(p.x - ped.x, p.z - ped.z) < 1.15 && ped.scared <= 0) ped.pause = 0.7
-      }
-    }
-    this.walking = moved ? velocity * magnitude : 0
-    if (magnitude > 0.02) p.yaw += deltaAngle(p.yaw, Math.atan2(dx, -dz)) * (1 - Math.exp(-16 * dt))
+    if (this.vx && clear(p.x + this.vx * dt, p.z)) p.x += this.vx * dt
+    else this.vx = 0
+    if (this.vz && clear(p.x, p.z + this.vz * dt)) p.z += this.vz * dt
+    else this.vz = 0
+    this.walking = Math.hypot(this.vx, this.vz)
+    if (this.walking > 0.02) p.yaw += deltaAngle(p.yaw, Math.atan2(this.vx, -this.vz)) * (1 - Math.exp(-16 * dt))
+    if (this.swimming) this.height = this.vertical = 0
     this.vertical -= 14 * dt
     this.height = Math.max(0, this.height + this.vertical * dt)
     if (!this.height) this.vertical = 0
@@ -1293,7 +1441,8 @@ export class Game {
       this.speed = approach(this.speed, 0, dt * 3.1)
     }
 
-    if (offroad && Math.abs(this.speed) > spec.offroadCap) {
+    if (this.inWater) this.speed = clamp(this.speed, -4, 7)
+    else if (offroad && Math.abs(this.speed) > spec.offroadCap) {
       this.speed = approach(this.speed, Math.sign(this.speed) * spec.offroadCap, dt * 19)
     }
 
@@ -1305,38 +1454,35 @@ export class Game {
     const stepDist = Math.hypot(x - car.x, z - car.z)
     const tooSteep = stepDist > 0.01 && Math.abs(ground(x, z) - ground(car.x, car.z)) > stepDist * 1.65 + 0.65
     const sampleSpan = spec.halfLength * 0.55
+    const next = { x, z, yaw }
+    const walker = this.pedestrians.find(ped => overlapsVehicle(ped, next, spec, 0.55))
+    if (walker) this.sidestep(walker, next)
 
     const hit =
+      walker || strangers.some(s => overlapsVehicle(s, next, spec, 0.55)) ||
       tooSteep ||
       [-sampleSpan, 0, sampleSpan].some((offset) => {
         const p = point(x + f.x * offset, z + f.z * offset)
         return (
-          blocked(p.x, p.z, spec.halfWidth) ||
-          shore(p.x, p.z) < 2.8 ||
+          blocked(p.x, p.z, spec.halfWidth, true) ||
           this.vehicles.some((v) => v !== car && overlapsVehicle(p, v, VEHICLE_SPECS[v.kind], spec.halfWidth * 0.85)) ||
-          this.traffic.some((t) => overlapsVehicle(p, t, VEHICLE_SPECS[t.kind], spec.halfWidth * 0.88))
+          this.traffic.some((t) => {
+            if (!overlapsVehicle(p, t, VEHICLE_SPECS[t.kind], spec.halfWidth * 0.88)) return false
+            t.yieldTimer = 1.5
+            t.stopped = true
+            return true
+          })
         )
       })
 
     if (hit) {
-      if (Math.abs(this.speed) > 7) {
-        this.notify(shore(x, z) < 3.5 ? 'Lagoon water ahead • Reverse or recover' : 'Road blocked • Reverse or recover')
+      if (!walker && Math.abs(this.speed) >= 7) {
+        this.notify(isWater(next) ? 'Reef limit • Reverse or recover' : 'Road blocked • Reverse or recover')
       }
-      this.speed *= -0.16
+      this.speed = 0
     } else {
-      // Gently push aside any startled pedestrian or ground animal if brushing close at low speed.
-      for (const ped of this.pedestrians) {
-        if (overlapsVehicle(ped, { x, z, yaw }, spec, 0.55)) {
-          this.startlePedestrian(ped, { x, z })
-          const pushX = ped.x + ped.evadeX * 1.2
-          const pushZ = ped.z + ped.evadeZ * 1.2
-          if (!blocked(pushX, pushZ, 0.35) && shore(pushX, pushZ) > 4) {
-            ped.x = pushX
-            ped.z = pushZ
-          }
-        }
-      }
-      Object.assign(car, { x, z, yaw })
+      Object.assign(car, next)
+      if (isWater(car)) this.speed = clamp(this.speed, -4, 7)
     }
 
     if (!this.orbit) this.yaw += deltaAngle(this.yaw, car.yaw) * (1 - Math.exp(-7 * dt))

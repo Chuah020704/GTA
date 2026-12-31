@@ -1,15 +1,18 @@
 import * as T from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { painted } from './surfaces.ts'
-import { randomSequence } from './island.ts'
+import { ground, randomSequence, shore } from './island.ts'
+import { coachwork, trafficGeometry } from './coachwork.ts'
+import { Suspension } from './suspension.ts'
 
 export type VehicleKind = 'coupe' | 'suv' | 'sedan' | 'pickup' | 'van'
 export type AnimalKind = 'tortoise' | 'deer' | 'bird' | 'dog'
 export type VehicleRig = {
   root: T.Group
+  lampMount: T.Group
   paint: T.MeshPhysicalMaterial
   setHeadlights(on: boolean): void
+  dispose(): void
   animate(speed: number, turn: number, brake: boolean, dt: number): void
 }
 
@@ -17,21 +20,11 @@ const pi = Math.PI
 const surface = (color: number, roughness = .78, metalness = 0) =>
   new T.MeshStandardMaterial({ color, roughness, metalness })
 
-const dark = surface(0x161a23)
-const trim = surface(0x232730, .66, .12)
-const sole = surface(0xf6f3de)
-const steel = surface(0xb9c4ce, .24, .84)
-const rubber = surface(0x141419, .86, .04)
-const glassMat = surface(0x152534, .12, .62)
-const darkGlassMat = surface(0x0f1a24, .14, .58)
-const amberMat = new T.MeshBasicMaterial({ color: 0xff9d2e })
+const glassMat = surface(0x243e52, .105, .48)
 const vertexMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .08 })
 const trafficMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .36, metalness: .3 })
 
 let contactShadowMat: T.MeshBasicMaterial | null = null
-let beamTexture: T.CanvasTexture | null = null
-let shirtTexture: T.CanvasTexture | null = null
-const plateMatCache = new Map<string, T.MeshBasicMaterial>()
 
 function add(parent: T.Object3D, geo: T.BufferGeometry, mat: T.Material, x = 0, y = 0, z = 0) {
   const mesh = new T.Mesh(geo, mat)
@@ -39,31 +32,6 @@ function add(parent: T.Object3D, geo: T.BufferGeometry, mat: T.Material, x = 0, 
   mesh.castShadow = mesh.receiveShadow = true
   parent.add(mesh)
   return mesh
-}
-function rounded(
-  parent: T.Object3D,
-  mat: T.Material,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-  r = .02,
-) {
-  return add(parent, new RoundedBoxGeometry(w, h, d, 2, r), mat, x, y, z)
-}
-function oval(
-  parent: T.Object3D,
-  mat: T.Material,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-) {
-  return add(parent, new T.SphereGeometry(1, 16, 12).scale(w, h, d), mat, x, y, z)
 }
 function joint(parent: T.Object3D, x: number, y: number, z = 0) {
   const group = new T.Group()
@@ -113,25 +81,8 @@ function contact(parent: T.Group, w: number, d: number) {
   plane.receiveShadow = false
 }
 
-function getBeamTexture() {
-  if (!beamTexture) {
-    beamTexture = painted(64, 128, c => {
-      const g = c.createLinearGradient(0, 128, 0, 0)
-      g.addColorStop(0, 'rgba(255,248,216,0.42)')
-      g.addColorStop(.38, 'rgba(255,244,198,0.18)')
-      g.addColorStop(1, 'rgba(255,244,198,0)')
-      c.fillStyle = g
-      c.fillRect(0, 0, 64, 128)
-    })
-  }
-  return beamTexture
-}
-
 function plateMaterial(plateCode: string, rear: boolean) {
-  const key = `${rear ? 'R' : 'F'}:${plateCode}`
-  let mat = plateMatCache.get(key)
-  if (!mat) {
-    const map = painted(256, 96, c => {
+  const map = painted(256, 96, c => {
       c.fillStyle = rear ? '#f2c318' : '#f5f7fa'
       c.fillRect(0, 0, 256, 96)
       c.strokeStyle = '#1b202b'
@@ -144,11 +95,8 @@ function plateMaterial(plateCode: string, rear: boolean) {
       c.fillStyle = '#141923'
       c.font = 'bold 42px monospace'
       c.fillText(plateCode, 128, 73)
-    })
-    mat = new T.MeshBasicMaterial({ map })
-    plateMatCache.set(key, mat)
-  }
-  return mat
+  })
+  return new T.MeshBasicMaterial({ map })
 }
 
 function part(
@@ -191,295 +139,12 @@ function buildMergedMesh(pieces: T.BufferGeometry[], mat: T.Material = vertexMat
   return mesh
 }
 
-export function person() {
-  const root = new T.Group()
-  const hips = joint(root, 0, .94)
-  const torso = joint(hips, 0, .018)
-  const skin = surface(0xb86f48)
-  const hair = surface(0x201918)
-  const jeans = surface(0x263444)
-  const denim = surface(0x35485a)
-  const cloth = surface(0xffffff)
-  if (!shirtTexture) {
-    const rand = randomSequence(509)
-    shirtTexture = painted(768, 512, c => {
-      c.fillStyle = '#19616a'
-      c.fillRect(0, 0, 768, 512)
-      for (let i = 0; i < 96; i++) {
-        c.save()
-        c.translate(rand() * 768, rand() * 512)
-        c.rotate(rand() * 6.28)
-        c.fillStyle = ['#4d9393', '#f0cb91', '#124453', '#72b2a4'][i % 4]
-        for (let j = 0; j < 8; j++) {
-          for (const s of [-1, 1]) {
-            c.beginPath()
-            c.ellipse(7 * s, j * 6, 12 - j * .77, 2.4, -s * .67, 0, Math.PI * 2)
-            c.fill()
-          }
-        }
-        c.restore()
-      }
-      for (let i = 0; i < 22000; i++) {
-        c.fillStyle = i % 2 ? '#ffffff1d' : '#0000001d'
-        c.fillRect(rand() * 768, rand() * 512, 2, 2)
-      }
-    })
-  }
-  cloth.map = shirtTexture
-  contact(root, 1, .82)
-  oval(hips, jeans, 0, -.024, 0, .188, .142, .143)
-  add(
-    torso,
-    loft([
-      [-.093, .193, .147],
-      [-.072, .208, .15],
-      [.04, .184, .142],
-      [.13, .167, .134],
-      [.26, .197, .139],
-      [.39, .222, .147],
-      [.47, .246, .13],
-      [.516, .21, .105],
-      [.55, .09, .085],
-    ]),
-    cloth,
-  )
-  oval(torso, skin, 0, .562, 0, .077, .116, .081)
-  const head = joint(torso, 0, .668, -.013)
-  add(
-    head,
-    loft([
-      [-.102, .034, .053, -.045],
-      [-.078, .069, .088, -.029],
-      [-.026, .091, .105, -.005],
-      [.065, .093, .11],
-      [.121, .081, .094],
-      [.15, .03, .052],
-    ]),
-    skin,
-  )
-  oval(head, hair, 0, .071, .026, .101, .1, .105)
-  oval(head, hair, 0, .015, .072, .083, .079, .054)
-  oval(head, skin, 0, -.015, -.108, .017, .029, .019)
-  rounded(head, hair, 0, -.059, -.112, .053, .007, .007)
-  rounded(head, dark, 0, .019, -.106, .174, .015, .01)
-  for (let i = 0; i < 22; i++) {
-    const t = i * 2.4
-    const r = .075 * Math.sqrt(i / 22)
-    oval(head, hair, r * Math.sin(t), .149 - r * .57, .005 + r * Math.cos(t), .039, .033, .042)
-  }
-  // Sling bag, adjustable strap, zip and woven label (+Z back).
-  const strap = rounded(torso, dark, .012, .249, .148, .055, .656, .019)
-  strap.rotation.z = -.64
-  const bag = joint(torso, -.05, .16, .17)
-  bag.rotation.z = -.38
-  rounded(bag, dark, 0, 0, 0, .278, .16, .093, .034)
-  rounded(bag, surface(0x30333c), 0, -.02, .04, .232, .093, .038)
-  rounded(bag, steel, 0, .021, .065, .209, .005, .008)
-  rounded(bag, surface(0xff9c32), -.065, -.016, .062, .043, .022, .007)
-  const limbs = [-1, 1].map(s => {
-    oval(head, skin, s * .093, -.003, .011, .019, .035, .023)
-    rounded(head, dark, s * .045, .009, -.103, .078, .046, .018, .013)
-    const arm = joint(torso, s * .219, .429)
-    arm.rotation.z = s * .14
-    oval(arm, skin, 0, -.165, 0, .063, .185, .065)
-    add(
-      arm,
-      loft([
-        [-.18, .079, .083],
-        [-.163, .082, .084],
-        [-.05, .083, .089],
-        [.025, .078, .075],
-        [.067, .054, .051],
-        [.078, .005, .005],
-      ]),
-      cloth,
-    )
-    const elbow = joint(arm, 0, -.305)
-    add(
-      elbow,
-      loft([
-        [-.277, .037, .033],
-        [-.224, .039, .043],
-        [-.079, .06, .061],
-        [.014, .052, .054],
-      ]),
-      skin,
-    )
-    oval(elbow, skin, 0, -.316, -.008, .041, .084, .058)
-    oval(elbow, skin, -s * .027, -.301, -.052, .018, .044, .022)
-    if (s < 0) rounded(elbow, dark, 0, -.239, 0, .091, .034, .089)
-    const thigh = joint(hips, s * .096, -.031)
-    add(
-      thigh,
-      loft([
-        [-.45, .08, .079],
-        [-.395, .082, .086],
-        [-.31, .088, .092],
-        [-.13, .111, .115],
-        [.014, .103, .118],
-      ]),
-      jeans,
-    )
-    rounded(thigh, denim, 0, -.101, .105, .127, .131, .019)
-    const shin = joint(thigh, 0, -.421)
-    add(
-      shin,
-      loft([
-        [-.385, .068, .069],
-        [-.36, .072, .071],
-        [-.334, .063, .064],
-        [-.23, .07, .079, .012],
-        [-.13, .083, .087, .012],
-        [-.036, .079, .08],
-        [.043, .081, .083],
-      ]),
-      jeans,
-    )
-    rounded(shin, sole, 0, -.426, -.053, .151, .097, .287, .038)
-    rounded(shin, dark, 0, -.409, -.016, .15, .102, .219, .034)
-    rounded(shin, sole, 0, -.456, -.054, .157, .045, .29)
-    rounded(shin, sole, 0, -.402, .091, .093, .03, .01)
-    return { s, thigh, shin, arm, elbow }
-  })
-  let phase = 0
-  return {
-    root,
-    animate(speed: number, jump: number, t: number, dt: number) {
-      const stride = Math.min(speed / 4, 1)
-      const run = speed > 5 ? 1 : 0
-      phase += dt * (8 + run * 4) * stride
-      hips.position.y = .94 + stride * (.027 * Math.abs(Math.cos(phase)) - .026) + .003 * Math.sin(3 * t)
-      torso.rotation.x = -.036 - stride * .1 - run * .11
-      torso.rotation.y = Math.sin(phase) * stride * .12
-      head.rotation.y = Math.sin(t * .81) * .075
-      for (const { s, thigh, shin, arm, elbow } of limbs) {
-        const f = s * Math.sin(phase) * stride
-        thigh.rotation.x = f * (.56 + run * .31) + stride * .13 + jump * (.38 + s * .35)
-        shin.rotation.x = -.055 - Math.max(0, s * Math.cos(phase)) * stride * (.75 + run * .55) - jump * .62
-        arm.rotation.x = -f * (.51 + run * .32) - .12 + .031 * Math.sin(t * 3) + jump * s * .92
-        elbow.rotation.x = .27 + stride * .41 + run * .73
-      }
-    },
-  }
-}
-
-const coupeShellRings: Ring[] = [
-  [.145, .81, 1.97],
-  [.205, .957, 2.135],
-  [.295, .984, 2.21],
-  [.46, .987, 2.235],
-  [.637, 1, 2.194, .04],
-  [.717, .976, 2.093, .077],
-  [.776, .917, 1.904, .146],
-  [.822, .84, 1.53, .19],
-  [.84, .68, 1.354, .198],
-]
-const coupeGlassRings: Ring[] = [
-  [.748, .904, 1.583, .145],
-  [.838, .876, 1.443, .158],
-  [1.189, .717, .806, .14],
-  [1.251, .68, .667, .16],
-  [1.29, .544, .5, .16],
-  [1.3, 0, 0, .16],
-]
-
-const sedanShellRings: Ring[] = [
-  [.16, .82, 2.14],
-  [.24, .92, 2.27],
-  [.44, .945, 2.3],
-  [.68, .94, 2.26, .02],
-  [.82, .9, 2.16, .04],
-  [.87, .84, 1.96, .05],
-]
-const sedanGlassRings: Ring[] = [
-  [.83, .84, 1.24, .08],
-  [.92, .81, 1.15, .09],
-  [1.34, .69, .78, .12],
-  [1.41, .63, .66, .13],
-  [1.43, 0, 0, .13],
-]
-
-const suvLowerRings: Ring[] = [
-  [.28, .86, 2.12],
-  [.38, .95, 2.24],
-  [.68, .97, 2.26],
-  [.98, .95, 2.22, .03],
-  [1.12, .91, 2.14, .05],
-]
-const suvCabinRings: Ring[] = [
-  [1.08, .89, 1.56, .34],
-  [1.46, .82, 1.44, .37],
-  [1.77, .76, 1.34, .4],
-  [1.82, 0, 0, .4],
-]
-
-const vanBodyRings: Ring[] = [
-  [.21, .84, 2.22],
-  [.32, .93, 2.35],
-  [.75, .95, 2.37],
-  [1.16, .94, 2.34, .04],
-  [1.72, .88, 2.18, .14],
-  [1.94, .8, 2.04, .18],
-  [1.98, 0, 0, .18],
-]
-
-function addWheel(
-  parent: T.Group,
-  x: number,
-  y: number,
-  z: number,
-  radius: number,
-  width: number,
-  spokes = 6,
-  rugged = false,
-) {
-  const s = Math.sign(x) || 1
-  const wheel = joint(parent, x, y, z)
-  add(wheel, new T.CylinderGeometry(radius, radius, width, 32), rubber).rotation.z = pi / 2
-  const rimR = radius * (rugged ? .61 : .68)
-  add(wheel, new T.TorusGeometry(rimR, .019, 8, 28), steel, s * (width * .51)).rotation.y = pi / 2
-  add(wheel, new T.CylinderGeometry(rimR * .92, rimR * .92, .012, 24), dark, s * (width * .49)).rotation.z = pi / 2
-  for (let i = 0; i < spokes; i++) {
-    rounded(wheel, steel, s * (width * .53), 0, 0, .022, rimR * 1.9, rugged ? .032 : .02, .008).rotation.x =
-      (i * pi) / spokes
-  }
-  oval(wheel, dark, s * (width * .58), 0, 0, .022, .062, .062)
-  return wheel
-}
-
 function addPlates(body: T.Object3D, plateCode: string, frontY: number, frontZ: number, rearY: number, rearZ: number, rearX = 0) {
   const front = add(body, new T.PlaneGeometry(.46, .172), plateMaterial(plateCode, false), 0, frontY, frontZ)
   front.rotation.y = pi
   front.castShadow = false
   const rear = add(body, new T.PlaneGeometry(.46, .172), plateMaterial(plateCode, true), rearX, rearY, rearZ)
   rear.castShadow = false
-}
-
-function addHeadlightBeams(body: T.Object3D, xAbs: number, y: number, z: number, length = 7.4, radius = .68) {
-  const group = new T.Group()
-  group.visible = false
-  body.add(group)
-  const coneGeo = new T.ConeGeometry(radius, length, 20, 1, true)
-  coneGeo.translate(0, -length / 2, 0)
-  coneGeo.scale(1.65, 1, .38)
-  coneGeo.rotateX(pi / 2 - .038)
-  const mat = new T.MeshBasicMaterial({
-    map: getBeamTexture(),
-    color: 0xfff6d6,
-    transparent: true,
-    opacity: .68,
-    blending: T.AdditiveBlending,
-    depthWrite: false,
-    side: T.DoubleSide,
-  })
-  for (const s of [-1, 1]) {
-    const beam = new T.Mesh(coneGeo, mat)
-    beam.position.set(s * xAbs, y, z)
-    beam.castShadow = false
-    beam.receiveShadow = false
-    group.add(beam)
-  }
-  return group
 }
 
 const defaultVehiclePaint: Record<VehicleKind, number> = {
@@ -502,229 +167,51 @@ export function createVehicle(kind: VehicleKind, plateCode = '1968 MR 26'): Vehi
   })
   const headMat = new T.MeshBasicMaterial({ color: 0xe6e1cf })
   const tailMat = new T.MeshBasicMaterial({ color: 0xff3522 })
-  const wheels: T.Group[] = []
-  let wheelRadius = .346
-  let rollFactor = .0013
-  let beams: T.Group
-
-  if (kind === 'coupe') {
-    contact(root, 3.2, 6.1)
-    add(body, loft(coupeShellRings, .36), paint)
-    add(body, loft(coupeGlassRings, .54), glassMat)
-    rounded(body, paint, 0, 1.266, .16, 1.33, .089, 1.21, .044)
-    rounded(body, dark, 0, .212, 0, 1.94, .185, 4.33, .079)
-    rounded(body, paint, 0, .735, 1.66, 1.78, .119, .822, .058)
-    rounded(body, dark, 0, .563, 2.192, 1.79, .164, .07)
-    rounded(body, tailMat, 0, .597, 2.231, 1.69, .022, .008)
-    rounded(body, dark, 0, .855, 2.005, 1.85, .052, .152)
-    rounded(body, dark, 0, .33, -2.2, 1.18, .15, .09, .03)
-    addPlates(body, plateCode, .36, -2.252, .413, 2.245)
-    for (const s of [-1, 1]) {
-      rounded(body, dark, s * .97, .225, 0, .09, .14, 2.34)
-      rounded(body, dark, s * .69, .821, 2.005, .052, .105, .074)
-      rounded(body, tailMat, s * .607, .576, 2.225, .446, .071, .022)
-      rounded(body, headMat, s * .652, .6, -2.105, .486, .115, .127, .055)
-      rounded(body, dark, s * .575, .36, -2.187, .464, .18, .124)
-      rounded(body, paint, s * 1.026, .855, -.741, .259, .116, .173, .055)
-      rounded(body, glassMat, s * 1.041, .859, -.652, .18, .066, .012)
-      rounded(body, steel, s * .99, .674, .373, .015, .035, .201)
-      rounded(body, paint, s * .787, 1.02, .445, .084, .538, .108).rotation.z = s * .376
-      add(body, new T.CylinderGeometry(.083, .083, .19, 24), steel, .682 * s, .243, 2.194).rotation.x = pi / 2
-      add(body, new T.CircleGeometry(.065, 24), dark, .682 * s, .243, 2.291)
-      for (const end of [-1, 1]) {
-        wheels.push(addWheel(root, s * .956, .346, end * 1.395, .347, .224, 6, false))
-      }
-    }
-    beams = addHeadlightBeams(body, .65, .58, -2.16)
-  } else if (kind === 'suv') {
-    wheelRadius = .41
-    rollFactor = .00165
-    contact(root, 3.35, 6.2)
-    add(body, loft(suvLowerRings, .26), paint)
-    add(body, loft(suvCabinRings, .32), darkGlassMat)
-    rounded(body, paint, 0, 1.805, .38, 1.54, .09, 2.66, .04)
-    rounded(body, dark, 0, .33, 0, 1.86, .18, 4.36, .06)
-    // Front safari grille & heavy matte-black bullbar (-Z)
-    rounded(body, dark, 0, .79, -2.23, 1.32, .34, .09, .03)
-    for (let i = -2; i <= 2; i++) rounded(body, steel, i * .22, .79, -2.275, .045, .26, .03, .01)
-    rounded(body, dark, 0, .44, -2.28, 1.92, .22, .18, .05)
-    rounded(body, trim, 0, .64, -2.35, 1.46, .065, .07, .03)
-    rounded(body, trim, 0, .95, -2.34, 1.18, .06, .065, .03)
-    for (const s of [-1, 1]) {
-      rounded(body, trim, s * .56, .72, -2.34, .068, .54, .08, .03)
-      rounded(body, headMat, s * .72, .81, -2.22, .34, .18, .1, .04)
-      rounded(body, amberMat, s * .84, .62, -2.23, .16, .07, .08, .02)
-      // Black off-road wheel arches & side running boards
-      rounded(body, dark, s * .96, .56, -1.44, .18, .44, .96, .07)
-      rounded(body, dark, s * .96, .56, 1.42, .18, .44, .96, .07)
-      rounded(body, trim, s * .98, .31, 0, .14, .07, 1.94, .02)
-      // Pillars, mirrors & door handles
-      rounded(body, paint, s * .83, 1.44, -.98, .09, .68, .12).rotation.x = .28
-      rounded(body, paint, s * .84, 1.45, .24, .08, .66, .11)
-      rounded(body, paint, s * .83, 1.45, 1.66, .09, .66, .16)
-      rounded(body, dark, s * 1.03, 1.15, -.84, .22, .15, .14, .04)
-      rounded(body, steel, s * .97, .98, -.18, .02, .04, .18)
-      rounded(body, steel, s * .97, .98, .68, .02, .04, .18)
-      // Roof rack longitudinal rails
-      rounded(body, dark, s * .68, 1.88, .42, .055, .075, 2.48, .02)
-      // Rear vertical taillights (+Z)
-      rounded(body, tailMat, s * .84, .92, 2.23, .18, .38, .07, .03)
-      for (const end of [-1, 1]) {
-        wheels.push(addWheel(root, s * .96, .41, end < 0 ? -1.44 : 1.42, .41, .26, 5, true))
-      }
-    }
-    for (let i = 0; i < 4; i++) rounded(body, trim, 0, 1.91, -.52 + i * .62, 1.38, .036, .065, .015)
-    // Rear bumper + tailgate spare wheel (+Z)
-    rounded(body, dark, 0, .44, 2.26, 1.92, .22, .16, .05)
-    const spare = joint(body, .24, 1.02, 2.31)
-    add(spare, new T.CylinderGeometry(.39, .39, .24, 28), rubber).rotation.x = pi / 2
-    add(spare, new T.CylinderGeometry(.26, .26, .255, 24), trim).rotation.x = pi / 2
-    add(spare, new T.TorusGeometry(.25, .018, 8, 24), steel, 0, 0, .125)
-    addPlates(body, plateCode, .44, -2.38, .72, 2.265, -.46)
-    beams = addHeadlightBeams(body, .72, .8, -2.28)
-  } else if (kind === 'sedan') {
-    wheelRadius = .34
-    rollFactor = .00135
-    contact(root, 3.15, 6.2)
-    add(body, loft(sedanShellRings, .3), paint)
-    add(body, loft(sedanGlassRings, .42), glassMat)
-    // Distinct hood, roof & trunk deck
-    rounded(body, paint, 0, 1.405, .12, 1.3, .08, 1.42, .04)
-    rounded(body, paint, 0, .86, -1.52, 1.68, .09, 1.32, .04)
-    rounded(body, paint, 0, .89, 1.72, 1.66, .1, 1.02, .04)
-    rounded(body, dark, 0, .955, 2.2, 1.58, .036, .11, .015)
-    rounded(body, dark, 0, .21, 0, 1.84, .16, 4.44, .06)
-    // Chrome front grille (-Z)
-    rounded(body, dark, 0, .58, -2.285, 1.12, .26, .07, .03)
-    rounded(body, steel, 0, .58, -2.31, 1.16, .28, .025, .02)
-    for (let i = -1; i <= 1; i++) rounded(body, dark, 0, .58 + i * .07, -2.32, 1.06, .03, .02)
-    rounded(body, steel, 0, .74, 2.285, 1.24, .032, .03)
-    rounded(body, dark, 0, .35, 2.26, 1.82, .18, .1, .04)
-    addPlates(body, plateCode, .36, -2.322, .56, 2.302)
-    for (const s of [-1, 1]) {
-      rounded(body, dark, s * .93, .22, 0, .08, .12, 2.42)
-      rounded(body, headMat, s * .68, .62, -2.23, .42, .13, .13, .04)
-      rounded(body, amberMat, s * .83, .42, -2.25, .2, .06, .08, .02)
-      rounded(body, tailMat, s * .67, .69, 2.275, .44, .13, .06, .025)
-      // Cabin A, B, C pillars, mirrors & 4 door handles
-      rounded(body, paint, s * .76, 1.13, -.78, .075, .56, .1).rotation.x = .45
-      rounded(body, dark, s * .78, 1.14, .12, .065, .54, .09)
-      rounded(body, paint, s * .75, 1.13, 1.02, .085, .56, .14).rotation.x = -.44
-      rounded(body, paint, s * .98, .9, -.72, .22, .11, .15, .04)
-      rounded(body, glassMat, s * .99, .9, -.64, .15, .07, .015)
-      rounded(body, steel, s * .95, .74, -.24, .02, .035, .17)
-      rounded(body, steel, s * .95, .74, .58, .02, .035, .17)
-      add(body, new T.CylinderGeometry(.065, .065, .18, 20), steel, s * .62, .25, 2.25).rotation.x = pi / 2
-      for (const end of [-1, 1]) {
-        wheels.push(addWheel(root, s * .91, .34, end < 0 ? -1.4 : 1.38, .34, .215, 7, false))
-      }
-    }
-    beams = addHeadlightBeams(body, .68, .61, -2.28)
-  } else if (kind === 'pickup') {
-    wheelRadius = .39
-    rollFactor = .0016
-    contact(root, 3.35, 6.55)
-    // Raised chassis & front/cab lower body (z < 0.22)
-    rounded(body, dark, 0, .33, 0, 1.82, .19, 4.74, .06)
-    rounded(body, paint, 0, .74, -1.08, 1.9, .68, 2.66, .08)
-    rounded(body, paint, 0, 1.06, -1.68, 1.82, .14, 1.42, .05)
-    // Twin-cab greenhouse (z = -0.98 .. +0.20)
-    rounded(body, darkGlassMat, 0, 1.39, -.38, 1.66, .58, 1.16, .06)
-    rounded(body, paint, 0, 1.71, -.36, 1.62, .085, 1.14, .035)
-    // Open recessed rear cargo bed (z > 0.22) with dark bedliner & tailgate
-    rounded(body, trim, 0, .61, 1.34, 1.64, .09, 2.14, .02)
-    rounded(body, trim, 0, .86, .29, 1.72, .48, .08, .02)
-    for (let i = -3; i <= 3; i++) rounded(body, dark, i * .21, .66, 1.34, .05, .02, 1.94)
-    rounded(body, paint, 0, .82, 2.39, 1.86, .54, .1, .03)
-    rounded(body, trim, 0, 1.09, 2.39, 1.86, .04, .11, .015)
-    // Sports roll-bar / chase rack behind twin cab
-    rounded(body, dark, 0, 1.73, .38, 1.56, .07, .07, .03)
-    // Bold front grille & skid plate (-Z)
-    rounded(body, dark, 0, .82, -2.41, 1.36, .38, .08, .03)
-    rounded(body, steel, 0, .82, -2.44, 1.28, .12, .03, .01)
-    rounded(body, trim, 0, .43, -2.43, 1.92, .22, .15, .05)
-    rounded(body, steel, 0, .33, -2.47, 1.08, .12, .08, .02)
-    rounded(body, dark, 0, .43, 2.43, 1.92, .2, .14, .04)
-    addPlates(body, plateCode, .43, -2.515, .44, 2.505)
-    for (const s of [-1, 1]) {
-      // Bed side walls + dark rail caps (z > 0.22)
-      rounded(body, paint, s * .88, .82, 1.34, .14, .54, 2.16, .04)
-      rounded(body, trim, s * .88, 1.095, 1.34, .15, .04, 2.16, .015)
-      // Roll-bar uprights & angled rear struts
-      rounded(body, dark, s * .74, 1.41, .38, .07, .64, .07, .03)
-      const strut = rounded(body, dark, s * .74, 1.4, .78, .065, .065, .88, .025)
-      strut.rotation.x = -.68
-      // Wheel arch flares & side steps
-      rounded(body, dark, s * .96, .54, -1.54, .16, .42, .94, .06)
-      rounded(body, dark, s * .96, .54, 1.48, .16, .42, .94, .06)
-      rounded(body, trim, s * .97, .3, -.36, .13, .065, 1.48, .02)
-      // Cab pillars, mirrors & 4 handles
-      rounded(body, paint, s * .81, 1.39, -.94, .08, .58, .1).rotation.x = .28
-      rounded(body, dark, s * .83, 1.39, -.38, .065, .56, .08)
-      rounded(body, paint, s * .82, 1.39, .16, .085, .58, .11)
-      rounded(body, dark, s * 1.02, 1.12, -.84, .22, .15, .13, .04)
-      rounded(body, steel, s * .96, .95, -.58, .02, .04, .16)
-      rounded(body, steel, s * .96, .95, -.02, .02, .04, .16)
-      // Headlights (-Z) & vertical bed taillights (+Z)
-      rounded(body, headMat, s * .75, .86, -2.4, .32, .2, .1, .035)
-      rounded(body, amberMat, s * .82, .64, -2.41, .18, .07, .08, .02)
-      rounded(body, tailMat, s * .88, .86, 2.43, .13, .36, .06, .02)
-      for (const end of [-1, 1]) {
-        wheels.push(addWheel(root, s * .95, .39, end < 0 ? -1.54 : 1.48, .39, .25, 6, true))
-      }
-    }
-    beams = addHeadlightBeams(body, .75, .85, -2.46)
-  } else {
-    // 'van': Tall cab-forward Mauritian coastal passenger van / minibus
-    wheelRadius = .35
-    rollFactor = .00175
-    contact(root, 3.25, 6.35)
-    add(body, loft(vanBodyRings, .24), paint)
-    // Wraparound dark-tinted panoramic windows
-    rounded(body, darkGlassMat, 0, 1.46, .16, 1.81, .56, 4.18, .07)
-    rounded(body, darkGlassMat, 0, 1.44, -1.96, 1.66, .54, .54, .08).rotation.x = .34
-    rounded(body, paint, 0, 1.95, .18, 1.56, .08, 4.02, .04)
-    rounded(body, dark, 0, .25, 0, 1.84, .17, 4.58, .06)
-    // Cab-forward grille & front bumper (-Z)
-    rounded(body, dark, 0, .68, -2.35, 1.32, .28, .08, .03)
-    rounded(body, steel, 0, .79, -2.37, 1.28, .045, .03)
-    rounded(body, dark, 0, .39, -2.37, 1.88, .22, .14, .05)
-    rounded(body, dark, 0, .39, 2.36, 1.88, .22, .13, .05)
-    // Roof luggage rack
-    for (const s of [-1, 1]) {
-      rounded(body, trim, s * .68, 2.03, .28, .045, .07, 3.16, .015)
-      rounded(body, headMat, s * .72, .72, -2.34, .34, .17, .09, .03)
-      rounded(body, amberMat, s * .78, .44, -2.38, .16, .07, .06, .02)
-      rounded(body, tailMat, s * .84, .92, 2.36, .15, .44, .06, .02)
-      // Window pillars, sliding door rail & cab mirrors
-      for (const pz of [-1.42, -.38, .72, 1.78]) {
-        rounded(body, paint, s * .895, 1.46, pz, .05, .58, .09)
-      }
-      rounded(body, trim, s * .945, .98, .55, .02, .028, 1.85)
-      rounded(body, dark, s * 1.0, 1.22, -1.72, .18, .22, .11, .03)
-      rounded(body, steel, s * .95, .96, -1.48, .02, .04, .16)
-      rounded(body, steel, s * .95, .96, -.52, .02, .04, .16)
-      for (const end of [-1, 1]) {
-        wheels.push(addWheel(root, s * .89, .35, end < 0 ? -1.42 : 1.38, .35, .22, 6, false))
-      }
-    }
-    for (let i = 0; i < 5; i++) rounded(body, trim, 0, 2.055, -.96 + i * .62, 1.38, .032, .055, .01)
-    addPlates(body, plateCode, .39, -2.445, .58, 2.385)
-    beams = addHeadlightBeams(body, .72, .71, -2.38)
-  }
+  const model = coachwork(kind)
+  const { length, track, axle, radius: wheelRadius, belt } = model.spec
+  contact(root, 3.3, length * 2.75)
+  add(body, model.shell, paint)
+  add(body, model.windows, glassMat)
+  add(body, model.details, trafficMat)
+  add(body, model.head, headMat).castShadow = false
+  add(body, model.tail, tailMat).castShadow = false
+  addPlates(body, plateCode, belt * .47, -length - .035, belt * .51, length + .035)
+  const lampMount = joint(body, 0, belt * .72, -length - .04)
+  const suspension = new Suspension(track, axle, wheelRadius)
+  const wheels = suspension.corners.map(({ x, z }) => {
+    const wheel = add(root, model.wheel, trafficMat, x, wheelRadius, z)
+    wheel.scale.x = Math.sign(x)
+    wheel.rotation.order = 'YXZ'
+    return wheel
+  })
 
   return {
     root,
+    lampMount,
     paint,
+    dispose() {
+      root.removeFromParent()
+      // The body, glass and wheels are shared. Only the plates and shadow planes are unique.
+      root.traverse(mesh => {
+        if (!(mesh instanceof T.Mesh) || !(mesh.geometry instanceof T.PlaneGeometry)) return
+        mesh.geometry.dispose()
+        if (mesh.material === contactShadowMat) return
+        mesh.material.map?.dispose()
+        mesh.material.dispose()
+      })
+      headMat.dispose(); tailMat.dispose(); paint.dispose()
+    },
     setHeadlights(on: boolean) {
       headMat.color.setHex(on ? 0xfffbe6 : 0xe6e1cf)
-      beams.visible = on
     },
     animate(speed: number, turn: number, brake: boolean, dt: number) {
       tailMat.color.setHex(brake ? 0xffb070 : 0xff3522)
-      body.rotation.z = Math.max(-.09, Math.min(.09, -turn * speed * rollFactor))
-      for (const wheel of wheels) {
-        wheel.rotation.order = 'YXZ'
+      suspension.step(root.position.x, root.position.z, root.rotation.y, roadHeight, speed, turn, brake, dt)
+      body.position.y = suspension.lift
+      body.rotation.set(suspension.pitch, 0, suspension.roll)
+      for (let i = 0; i < wheels.length; i++) {
+        const wheel = wheels[i]
+        wheel.position.y = wheelRadius + suspension.corners[i].height
         wheel.rotation.x -= (speed * dt) / wheelRadius
         wheel.rotation.y = wheel.position.z < 0 ? -turn * .42 : 0
       }
@@ -732,96 +219,18 @@ export function createVehicle(kind: VehicleKind, plateCode = '1968 MR 26'): Vehi
   }
 }
 
+function roadHeight(x: number, z: number) {
+  const beach = shore(x, z)
+  return beach < 0 ? null : ground(x, z, beach)
+}
+
 export const coupe: () => VehicleRig = () => createVehicle('coupe')
 
 // Single merged vertex-colored mesh per (kind, color) for low-draw-call traffic.
 export function trafficVehicleMesh(kind: VehicleKind, color: number): T.Mesh {
-  const pieces: T.BufferGeometry[] = []
-  const glass = 0x1d2f42
-  const tire = 0x161721
-  const head = 0xfff6ce
-  const tail = 0xf23826
-  const rack = 0x232730
-
-  if (kind === 'coupe') {
-    part(pieces, loft(coupeShellRings, .43, 28), color)
-    part(pieces, loft(coupeGlassRings, .44, 24), glass)
-    part(pieces, new T.BoxGeometry(1.4, .08, 1.25), color, 0, 1.25, .16)
-    for (const s of [-1, 1]) {
-      for (const e of [-1, 1]) {
-        part(pieces, new T.CylinderGeometry(.35, .35, .21, 12), tire, s * .937, .35, e * 1.4, 0, 0, pi / 2)
-      }
-      part(pieces, new T.BoxGeometry(.43, .13, .093), tail, s * .61, .55, 2.19)
-      part(pieces, new T.BoxGeometry(.44, .13, .132), head, s * .61, .55, -2.13)
-    }
-  } else if (kind === 'suv') {
-    part(pieces, loft(suvLowerRings, .3, 24), color)
-    part(pieces, loft(suvCabinRings, .34, 20), glass)
-    part(pieces, new T.BoxGeometry(1.52, .08, 2.62), color, 0, 1.8, .38)
-    part(pieces, new T.BoxGeometry(1.88, .2, .16), rack, 0, .44, -2.28)
-    part(pieces, new T.BoxGeometry(1.38, .38, .08), rack, 0, .74, -2.33)
-    part(pieces, new T.BoxGeometry(1.88, .2, .15), rack, 0, .44, 2.26)
-    part(pieces, new T.CylinderGeometry(.38, .38, .23, 14), tire, .24, 1.02, 2.3, pi / 2)
-    for (const s of [-1, 1]) {
-      part(pieces, new T.BoxGeometry(.06, .07, 2.42), rack, s * .68, 1.88, .42)
-      part(pieces, new T.BoxGeometry(.16, .4, .92), rack, s * .95, .56, -1.44)
-      part(pieces, new T.BoxGeometry(.16, .4, .92), rack, s * .95, .56, 1.42)
-      for (const z of [-1.44, 1.42]) {
-        part(pieces, new T.CylinderGeometry(.41, .41, .25, 14), tire, s * .95, .41, z, 0, 0, pi / 2)
-      }
-      part(pieces, new T.BoxGeometry(.34, .17, .1), head, s * .72, .81, -2.22)
-      part(pieces, new T.BoxGeometry(.18, .36, .08), tail, s * .84, .92, 2.23)
-    }
-  } else if (kind === 'sedan') {
-    part(pieces, loft(sedanShellRings, .34, 24), color)
-    part(pieces, loft(sedanGlassRings, .44, 20), glass)
-    part(pieces, new T.BoxGeometry(1.3, .08, 1.4), color, 0, 1.4, .12)
-    part(pieces, new T.BoxGeometry(1.14, .26, .07), 0xb8c3cd, 0, .58, -2.29)
-    for (const s of [-1, 1]) {
-      for (const z of [-1.4, 1.38]) {
-        part(pieces, new T.CylinderGeometry(.34, .34, .21, 12), tire, s * .91, .34, z, 0, 0, pi / 2)
-      }
-      part(pieces, new T.BoxGeometry(.42, .13, .12), head, s * .68, .62, -2.23)
-      part(pieces, new T.BoxGeometry(.44, .13, .08), tail, s * .67, .69, 2.27)
-    }
-  } else if (kind === 'pickup') {
-    part(pieces, new T.BoxGeometry(1.8, .18, 4.7), rack, 0, .33, 0)
-    part(pieces, new T.BoxGeometry(1.88, .66, 2.64), color, 0, .74, -1.08)
-    part(pieces, new T.BoxGeometry(1.64, .56, 1.14), glass, 0, 1.38, -.38)
-    part(pieces, new T.BoxGeometry(1.6, .08, 1.12), color, 0, 1.7, -.36)
-    // Open recessed rear bed & roll-bar (z > 0.22)
-    part(pieces, new T.BoxGeometry(1.62, .09, 2.12), rack, 0, .61, 1.34)
-    part(pieces, new T.BoxGeometry(1.84, .52, .1), color, 0, .82, 2.39)
-    part(pieces, new T.BoxGeometry(1.54, .07, .07), rack, 0, 1.72, .38)
-    part(pieces, new T.BoxGeometry(1.34, .36, .08), rack, 0, .82, -2.41)
-    for (const s of [-1, 1]) {
-      part(pieces, new T.BoxGeometry(.14, .52, 2.14), color, s * .87, .82, 1.34)
-      part(pieces, new T.BoxGeometry(.07, .62, .07), rack, s * .74, 1.4, .38)
-      part(pieces, new T.BoxGeometry(.065, .065, .86), rack, s * .74, 1.4, .78, -.68)
-      for (const z of [-1.54, 1.48]) {
-        part(pieces, new T.CylinderGeometry(.39, .39, .24, 14), tire, s * .95, .39, z, 0, 0, pi / 2)
-      }
-      part(pieces, new T.BoxGeometry(.32, .19, .1), head, s * .75, .86, -2.4)
-      part(pieces, new T.BoxGeometry(.13, .35, .07), tail, s * .88, .86, 2.43)
-    }
-  } else {
-    // 'van'
-    part(pieces, loft(vanBodyRings, .26, 24), color)
-    part(pieces, new T.BoxGeometry(1.82, .55, 4.14), glass, 0, 1.46, .16)
-    part(pieces, new T.BoxGeometry(1.64, .52, .52), glass, 0, 1.44, -1.96, .34)
-    part(pieces, new T.BoxGeometry(1.54, .08, 3.98), color, 0, 1.95, .18)
-    part(pieces, new T.BoxGeometry(1.32, .26, .08), rack, 0, .68, -2.35)
-    for (const s of [-1, 1]) {
-      part(pieces, new T.BoxGeometry(.05, .07, 3.12), rack, s * .68, 2.03, .28)
-      for (const z of [-1.42, 1.38]) {
-        part(pieces, new T.CylinderGeometry(.35, .35, .21, 12), tire, s * .89, .35, z, 0, 0, pi / 2)
-      }
-      part(pieces, new T.BoxGeometry(.34, .17, .09), head, s * .72, .72, -2.34)
-      part(pieces, new T.BoxGeometry(.15, .42, .07), tail, s * .84, .92, 2.36)
-    }
-  }
-
-  return buildMergedMesh(pieces, trafficMat)
+  const mesh = new T.Mesh(trafficGeometry(kind, color), trafficMat)
+  mesh.castShadow = mesh.receiveShadow = true
+  return mesh
 }
 
 export const trafficMesh: (color: number) => T.Mesh = (color: number) => trafficVehicleMesh('coupe', color)
@@ -833,6 +242,10 @@ const bottomPalette = [0x25364a, 0xd4c29a, 0x3b4d3b, 0x454954, 0x8c6d4f, 0x1e243
 const shoePalette = [0xf2efe4, 0x222630, 0x6e472b, 0x9c3328, 0x28557a]
 const hatPalette = [0xe8d39e, 0xdcc084, 0x244c7a, 0xc94236, 0x2f6b55]
 const bagPalette = [0x242833, 0x7d4c29, 0x235769, 0xa83e32, 0xd9c79e]
+
+function ellipsoid(x: number, y: number, z: number) {
+  return new T.SphereGeometry(1, 10, 7).scale(x, y, z)
+}
 
 export function createPedestrian(seed: number) {
   const rand = randomSequence((Math.imul(Math.floor(seed) + 97, 2654435761) >>> 0) || 1)
@@ -855,42 +268,50 @@ export function createPedestrian(seed: number) {
 
   const root = new T.Group()
   contact(root, .86, .74)
-  const bodyPivot = joint(root, 0, .9 * scale, 0)
+  const bodyPivot = joint(root, 0, .88 * scale)
   bodyPivot.scale.setScalar(scale)
 
-  // 1) Merged torso + head + hair/hat + optional bag
+  // Merge by moving segment, not by fabric or facial feature.
+  const torso = joint(bodyPivot, 0, 0)
   const torsoPieces: T.BufferGeometry[] = []
-  part(torsoPieces, new T.SphereGeometry(1, 12, 10).scale(.175, .13, .13), sundress ? top : bottom, 0, -.02, 0)
+  part(torsoPieces, ellipsoid(.18, .126, .134), sundress ? top : bottom, 0, -.012, .01)
   part(
     torsoPieces,
     loft(
       [
-        [-.06, .175, .13],
-        [.12, .162, .122],
-        [.32, .195, .132],
-        [.46, .215, .124],
-        [.52, .09, .082],
+        [-.047, .19, .148],
+        [-.026, .192, .149],
+        [.12, sundress ? .145 : .164, .122],
+        [.32, .193, .139],
+        [.425, .219, .127],
+        [.48, .194, .106],
+        [.518, .084, .078],
       ],
       .85,
       20,
     ),
     top,
-    0,
-    0,
-    0,
   )
-  // Tropical stripe / collar accent
-  part(torsoPieces, new T.BoxGeometry(.39, .055, .255), accent, 0, .25, 0)
-  part(torsoPieces, new T.CylinderGeometry(.085, .105, .07, 12), accent, 0, .49, -.005)
+  part(torsoPieces, new T.CylinderGeometry(.077, .103, .029, 16), accent, 0, .518)
+  if (!sundress) {
+    if (rand() < .5) {
+      part(torsoPieces, loft([[.294, .194, .14], [.34, .201, .14]], .85, 20), accent)
+    } else {
+      for (const s of [-1, 1]) {
+        part(torsoPieces, new T.BoxGeometry(.062, .084, .018), accent, s * .053, .473, -.102, .39, 0, s * .4)
+      }
+      for (let i = 0; i < 4; i++) part(torsoPieces, new T.SphereGeometry(.007, 6, 4), 0xf8eed8, 0, .395 - i * .052, -.135)
+    }
+  }
   if (sundress) {
     // Flared Mauritian sundress skirt with hem trim
     part(
       torsoPieces,
       loft(
         [
-          [-.36, .275, .225],
-          [-.22, .24, .19],
-          [-.03, .182, .136],
+          [-.35, .261, .256],
+          [-.22, .235, .198],
+          [-.03, .196, .154],
         ],
         .9,
         20,
@@ -900,95 +321,142 @@ export function createPedestrian(seed: number) {
       0,
       0,
     )
-    part(torsoPieces, new T.CylinderGeometry(.27, .282, .045, 18), accent, 0, -.35, 0)
+    part(torsoPieces, loft([[-.367, .268, .264], [-.337, .262, .255]], .9, 20), accent)
+    part(torsoPieces, loft([[.09, .159, .133], [.13, .152, .127]], .85, 20), accent)
   }
 
-  // Neck & head (nose & sunglasses on -Z)
-  part(torsoPieces, new T.CylinderGeometry(.058, .066, .11, 10), skin, 0, .55, -.005)
-  part(torsoPieces, new T.SphereGeometry(1, 14, 12).scale(.095, .115, .102), skin, 0, .665, -.01)
-  part(torsoPieces, new T.SphereGeometry(1, 8, 8).scale(.016, .024, .02), skin, 0, .655, -.112)
-  part(torsoPieces, new T.BoxGeometry(.145, .034, .022), 0x181c24, 0, .675, -.104)
-  // Hair cap
-  part(torsoPieces, new T.SphereGeometry(1, 12, 10).scale(.101, .088, .106), hair, 0, .705, .008)
-  if (hatKind === 1) {
-    // Straw sunhat
-    part(torsoPieces, new T.CylinderGeometry(.21, .22, .018, 18), hatCol, 0, .735, -.005)
-    part(torsoPieces, new T.CylinderGeometry(.095, .108, .078, 16), hatCol, 0, .775, -.005)
-    part(torsoPieces, new T.CylinderGeometry(.109, .11, .02, 16), accent, 0, .748, -.005)
-  } else if (hatKind === 2) {
-    // Baseball cap with visor pointing forward (-Z)
-    part(torsoPieces, new T.SphereGeometry(1, 12, 8).scale(.104, .072, .108), hatCol, 0, .725, 0)
-    part(torsoPieces, new T.BoxGeometry(.15, .016, .11), hatCol, 0, .712, -.12, .12)
-  } else if (hatKind === 3) {
-    // Back hair bun (+Z)
-    part(torsoPieces, new T.SphereGeometry(.055, 10, 8), hair, 0, .71, .115)
+  part(torsoPieces, new T.CylinderGeometry(.055, .066, .135, 12), skin, 0, .558)
+  const head = joint(torso, 0, .667, -.014)
+  const face: T.BufferGeometry[] = []
+  part(face, loft([
+    [-.102, 0, 0, -.058], [-.095, .036, .047, -.046],
+    [-.064, .066 + rand() * .009, .081, -.022], [-.018, .089, .103, -.004],
+    [.035, .091, .106], [.088, .083, .094], [.125, .04, .048],
+  ], .88, 20), skin)
+  const lips = new T.Color(skin).lerp(new T.Color(0x641f22), .58).getHex()
+  part(face, ellipsoid(.014, .029, .015), skin, 0, -.009, -.106, .25)
+  part(face, ellipsoid(.017, .011, .014), skin, 0, -.027, -.116)
+  part(face, ellipsoid(.024, .006, .006), lips, 0, -.054, -.104)
+  for (const s of [-1, 1]) {
+    part(face, ellipsoid(.016, .029, .019), skin, s * .089, -.009, .004)
+    part(face, ellipsoid(.018, .007, .006), 0xeee1cc, s * .035, .008, -.1, 0, -s * .32)
+    part(face, ellipsoid(.006, .007, .004), 0x291d19, s * .035, .008, -.106)
+    part(face, ellipsoid(.023, .004, .005), hair, s * .036, .026, -.1, 0, -s * .32, -s * .09)
   }
+  part(face, ellipsoid(.099, .076, .112), hair, 0, .072, .008)
+  part(face, ellipsoid(.091, .094, .074), hair, 0, .023, .045)
+  if (hatKind === 1) {
+    part(face, new T.CylinderGeometry(.21, .22, .014, 20), hatCol, 0, .073)
+    part(face, new T.CylinderGeometry(.099, .115, .082, 16), hatCol, 0, .115)
+    part(face, new T.CylinderGeometry(.114, .117, .02, 16), accent, 0, .09)
+  } else if (hatKind === 2) {
+    part(face, new T.SphereGeometry(1, 16, 8, 0, 2 * pi, 0, pi / 2).scale(.111, .099, .123), hatCol, 0, .058)
+    part(face, ellipsoid(.089, .009, .073), hatCol, 0, .056, -.116, -.09)
+  } else if (hatKind === 3) {
+    part(face, new T.SphereGeometry(.061, 10, 8), hair, 0, .072, .118)
+  } else {
+    part(face, ellipsoid(.087, .036, .054), hair, .008, .094, -.064, 0, 0, .18)
+  }
+  head.add(buildMergedMesh(face))
 
   if (bagKind === 1) {
     // Backpack at +Z
+    for (const s of [-1, 1]) part(torsoPieces, ellipsoid(.022, .181, .113), bagCol, s * .129, .332)
     part(torsoPieces, new T.BoxGeometry(.24, .3, .12), bagCol, 0, .27, .17)
     part(torsoPieces, new T.BoxGeometry(.18, .14, .04), 0x2c303a, 0, .22, .235)
   } else if (bagKind === 2) {
     // Shoulder tote bag
-    part(torsoPieces, new T.BoxGeometry(.09, .24, .22), bagCol, .21, .09, .04)
-    part(torsoPieces, new T.BoxGeometry(.035, .36, .18), bagCol, .19, .32, .03)
+    part(torsoPieces, new T.BoxGeometry(.09, .24, .22), bagCol, .19, .09, .04)
+    part(torsoPieces, ellipsoid(.017, .195, .09), bagCol, .17, .304, .03, 0, 0, .1)
   }
 
-  const torsoHead = buildMergedMesh(torsoPieces)
-  bodyPivot.add(torsoHead)
+  torso.add(buildMergedMesh(torsoPieces))
 
-  // 2 & 3) Left and right merged arms
-  const arms = [-1, 1].map(s => {
-    const armPivot = joint(bodyPivot, s * .225, .43, 0)
-    const armPieces: T.BufferGeometry[] = []
-    part(armPieces, new T.CylinderGeometry(.058, .052, .18, 10), top, 0, -.07, 0)
-    part(armPieces, new T.CylinderGeometry(.046, .036, .34, 10), skin, 0, -.31, -.01)
-    part(armPieces, new T.SphereGeometry(1, 8, 8).scale(.038, .052, .044), skin, 0, -.5, -.018)
-    const mesh = buildMergedMesh(armPieces)
-    armPivot.add(mesh)
-    return { s, pivot: armPivot }
+  const segment = .4
+  const limbs = [-1, 1].map(s => {
+    const arm = joint(torso, s * .215, .429)
+    const upper: T.BufferGeometry[] = []
+    part(upper, ellipsoid(.054, .184, .058), skin, 0, -.158)
+    if (!sundress) {
+      part(upper, loft([[-.153, .067, .071], [-.05, .074, .08], [.02, .069, .07], [.069, 0, 0]], 1, 12), top)
+      part(upper, new T.CylinderGeometry(.069, .068, .017, 12), accent, 0, -.15)
+    } else part(upper, ellipsoid(.059, .073, .065), skin)
+    arm.add(buildMergedMesh(upper))
+    const elbow = joint(arm, 0, -.298)
+    const lower: T.BufferGeometry[] = []
+    part(lower, loft([[-.26, .029, .034], [-.077, .048, .051], [0, .042, .045], [.04, 0, 0]], 1, 12), skin)
+    part(lower, ellipsoid(.031, .078, .043), skin, 0, -.306, -.007)
+    part(lower, ellipsoid(.015, .038, .017), skin, -s * .019, -.297, -.042, .29)
+    if (s < 0) part(lower, new T.CylinderGeometry(.038, .037, .022, 10), accent, 0, -.231)
+    elbow.add(buildMergedMesh(lower))
+
+    const hip = joint(bodyPivot, s * .093, 0)
+    const knee = joint(hip, 0, -segment)
+    const ankle = joint(knee, 0, -segment)
+    const legColor = shorts || sundress ? skin : bottom
+    const thigh: T.BufferGeometry[] = []
+    part(thigh, loft([[-.425, .056, .059], [-.35, .067, .072], [-.13, .094, .107], [.018, .089, .105]], 1, 12), legColor)
+    if (shorts) {
+      part(thigh, loft([[-.29, .092, .098], [-.08, .102, .116], [.014, .094, .112]], .87, 12), bottom)
+    }
+    hip.add(buildMergedMesh(thigh))
+    const calf: T.BufferGeometry[] = []
+    const cuff = shorts || sundress ? .039 : .061
+    part(calf, ellipsoid(.064, .069, .068), legColor)
+    part(calf, loft([[-.402, cuff, cuff], [-.32, cuff, cuff, .009], [-.138, .069, .076, .016], [0, .061, .065]], 1, 12), legColor)
+    knee.add(buildMergedMesh(calf))
+    const foot: T.BufferGeometry[] = []
+    part(foot, loft([[-.071, .066, .134, -.055], [-.042, .065, .129, -.055], [.017, .056, .072], [.03, .04, .049]], .7, 14), shoe)
+    part(foot, new T.CylinderGeometry(1, 1, .023, 14).scale(.069, 1, .138), 0xf4f1e4, 0, -.0785, -.055)
+    ankle.add(buildMergedMesh(foot))
+    return { s, arm, elbow, hip, knee, ankle }
   })
 
-  // 4 & 5) Left and right merged legs (toes extending toward -Z)
-  const legs = [-1, 1].map(s => {
-    const legPivot = joint(bodyPivot, s * .092, -.03, 0)
-    const legPieces: T.BufferGeometry[] = []
-    const upperCol = sundress ? skin : bottom
-    const lowerCol = shorts || sundress ? skin : bottom
-    part(legPieces, new T.CylinderGeometry(.078, .064, .38, 10), upperCol, 0, -.19, 0)
-    part(legPieces, new T.CylinderGeometry(.058, .044, .39, 10), lowerCol, 0, -.56, .005)
-    part(legPieces, new T.BoxGeometry(.115, .075, .23), shoe, 0, -.81, -.042)
-    part(legPieces, new T.BoxGeometry(.12, .028, .24), 0xf4f1e4, 0, -.855, -.042)
-    const mesh = buildMergedMesh(legPieces)
-    legPivot.add(mesh)
-    return { s, pivot: legPivot }
-  })
-
-  let phase = rand() * pi * 2
+  const offset = rand() * pi * 2
+  const tempo = .89 + rand() * .23
+  const handedness = rand() < .5 ? -1 : 1
+  let phase = offset
+  let motion = 0
+  let alarm = 0
   return {
     root,
     animate(speed: number, scared: boolean, t: number, dt: number) {
-      const stride = Math.min(speed / (scared ? 3.2 : 1.7), 1)
-      const cadence = scared ? 12.5 : 7.4
-      phase += dt * cadence * Math.max(stride, scared ? .55 : 0)
-      const bob = stride * (scared ? .042 : .022) * Math.abs(Math.cos(phase))
-      bodyPivot.position.y = (.9 + bob) * scale
-      torsoHead.rotation.x = scared ? -.14 : -stride * .06
-      torsoHead.rotation.y =
-        stride > .06 ? Math.sin(phase) * .09 * stride : Math.sin(t * .9 + seed) * .16
-      for (const { s, pivot } of legs) {
-        const swing = s * Math.sin(phase) * (scared ? .78 : .52 * stride)
-        pivot.rotation.x = swing
-      }
-      for (const { s, pivot } of arms) {
-        if (scared) {
-          // Scared raised-arms jog (arms raised overhead and slightly forward toward -Z)
-          pivot.rotation.x = 2.42 + s * .34 * Math.sin(phase)
-          pivot.rotation.z = s * (.28 + .1 * Math.sin(phase * 2))
-        } else {
-          pivot.rotation.x = -s * Math.sin(phase) * .44 * stride + .03 * Math.sin(t * 2.1 + s)
-          pivot.rotation.z = s * .09
-        }
+      const blend = 1 - Math.exp(-12 * dt)
+      motion += (Math.min(1, speed / .95) - motion) * blend
+      alarm += (Number(scared) - alarm) * blend
+      const reach = (.245 + .076 * alarm) * motion
+      phase += dt * speed * pi / (2 * scale * (.245 + .076 * alarm))
+      const clock = t * tempo + offset
+      const idle = 1 - motion
+      const breath = Math.sin(clock * 2.1)
+      const glance = idle * Math.sin(clock * .83) ** 5
+      const gesture = idle * Math.max(0, Math.cos(clock * .62)) ** 10
+      const swing = Math.cos(phase) * motion
+      const shift = .027 * idle * Math.sin(clock * .73) - .019 * motion * Math.sin(phase)
+      const height = .79 - (.043 + .025 * alarm) * swing * swing
+      bodyPivot.position.set(shift * scale, (height + .09) * scale, 0)
+      torso.scale.y = 1 + breath * .006
+      torso.rotation.set(-.02 - .04 * motion - .13 * alarm, .115 * swing + .09 * glance, shift * 1.5)
+      head.rotation.set(.025 + .12 * alarm + .023 * breath - .12 * gesture, .37 * glance - .085 * swing, -.04 * glance)
+      for (const { s, arm, elbow, hip, knee, ankle } of limbs) {
+        // Linear stance travels backwards at ground speed. Ease the returning foot forward.
+        const cycle = (phase / pi + (s < 0 ? 1 : 0)) % 2
+        const lift = cycle > 1 ? Math.sin((cycle - 1) * pi) : 0
+        const forward = reach * (cycle <= 1 ? 1 - 2 * cycle : Math.cos(cycle * pi)) + s * .044 * idle
+        const drop = height - lift * motion * (.084 + .099 * alarm)
+        // Equal-length thigh/shin solve, with the planted sole level under lateral weight shifts.
+        const vertical = Math.hypot(drop, shift)
+        const bend = Math.acos(Math.min(1, Math.hypot(vertical, forward) / (2 * segment)))
+        const pitch = Math.atan2(forward, vertical) + bend
+        const roll = -Math.atan2(shift, drop)
+        hip.rotation.set(pitch, 0, roll, 'ZXY')
+        knee.rotation.x = -2 * bend
+        ankle.rotation.set(2 * bend - pitch - lift * motion * .25, 0, -roll)
+
+        const wave = s === handedness ? gesture : 0
+        arm.rotation.x = -.12 - s * swing * (.35 + .31 * alarm) + .026 * breath + .42 * wave
+        arm.rotation.z = s * (.12 + .11 * alarm + .19 * wave + (bagKind === 2 && s > 0 ? .14 : 0))
+        elbow.rotation.x = .23 + .21 * motion + .79 * alarm - .13 * s * swing + 1.14 * wave
       }
     },
   }

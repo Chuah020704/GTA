@@ -4,12 +4,15 @@ import {
   createAnimal,
   createPedestrian,
   createVehicle,
-  person,
   trafficVehicleMesh,
   type VehicleRig,
 } from './actors.ts'
-import { landscape, materials } from './surfaces.ts'
-import { distance, ground, nearestRoad, obstacles, type Point } from './island.ts'
+import { landscape, materials, painted } from './surfaces.ts'
+import { distance, ground, isWater, nearestRoad, obstacles, seaLevel, type Point } from './island.ts'
+import { createEffects } from './effects.ts'
+import { protagonist } from './protagonist.ts'
+import { createVenues } from './venues.ts'
+import { strangers, room } from './places.ts'
 import { paints, type Game, type Pose, type VehicleKind } from './game.ts'
 
 type VehicleSlot = {
@@ -33,6 +36,7 @@ type AnimalRig = {
 }
 
 function floor(p: Point) {
+  if (isWater(p)) return seaLevel
   const r = nearestRoad(p).dist
   return ground(p.x, p.z) + (r > 7 && r < 12.2 ? 0.06 : 0.005)
 }
@@ -68,10 +72,39 @@ export async function createView(canvas: HTMLCanvasElement) {
 
   const tex = await materials(scene)
   const lighting = landscape(scene, tex, compact)
+  const effects = createEffects(renderer, scene, lighting)
+  canvas.dataset.effects = effects.full ? 'full' : 'low'
   const cull = buildCity(scene, tex, compact)
+  const venues = createVenues(scene)
 
-  const player = person()
+  const player = protagonist()
   scene.add(player.root)
+
+  const locals = strangers.map((p, i) => {
+    const rig = createPedestrian(360 + i)
+    const map = painted(256, 80, ctx => {
+      ctx.fillStyle = '#112038e6'
+      ctx.beginPath(); ctx.roundRect(5, 4, 246, 68, 32); ctx.fill()
+      ctx.fillStyle = '#e2baff'
+      ctx.font = 'bold 40px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText(p.name, 128, 52)
+    })
+    const tag = new T.Sprite(new T.SpriteMaterial({ map, depthWrite: false }))
+    tag.scale.set(1.18, .37, 1)
+    tag.position.y = 2.08
+    rig.root.add(tag)
+    pose(rig.root, p)
+    scene.add(rig.root)
+    return { p, rig, tag }
+  })
+
+  // Share two real lights across all vehicles. Keep the shader light count constant.
+  const headlights = [-1, 1].map(side => {
+    const light = new T.SpotLight(0xfff3d6, 0, 43, .36, .75, 1.7)
+    scene.add(light, light.target)
+    return { light, side }
+  })
 
   const vehicleSlots: VehicleSlot[] = []
   const trafficProtos = new Map<string, T.Mesh>()
@@ -105,32 +138,50 @@ export async function createView(canvas: HTMLCanvasElement) {
   const lookAt = new T.Vector3()
   const offset = new T.Vector3()
   const pin = new T.Vector3()
+  const anchor = new T.Vector3()
+  let lastMode = ''
+  let arm = 0
   let t = 0
   let slowTime = 0
 
-  function follow(g: Game) {
+  function follow(g: Game, dt: number) {
     const { x, z } = g.focus
     const { yaw, pitch, driving } = g
+    const inside = Boolean(g.interior)
+    const mode = g.interior?.name ?? (driving ? `car-${g.activeVehicle}` : g.swimming ? 'swim' : 'walk')
+    const cut = mode !== lastMode || Math.hypot(lookAt.x - x, lookAt.z - z) > 9
+    if (cut) effects.resetBlur()
+    lastMode = mode
     const largeVehicle = driving && (g.vehicleKind === 'suv' || g.vehicleKind === 'pickup' || g.vehicleKind === 'van')
-    const shoulder = driving ? 0 : camera.aspect < 1 ? 0.82 : 0.49
-    const baseDist = driving ? 7.75 * (largeVehicle ? 1.08 : 1) : 4.45
+    const shoulder = driving ? 0 : inside ? .38 : camera.aspect < 1 ? .72 : .49
+    const baseDist = driving ? 7.75 * (largeVehicle ? 1.08 : 1) : inside ? 2.85 : g.swimming ? 3.7 : 4.1
     const dist = baseDist * (camera.aspect < 1 ? 1.31 : 1)
-    const lookHeight = driving ? (largeVehicle ? 1.48 : 1.29) : 1.42 + g.height * 0.55
+    const lookHeight = driving ? (largeVehicle ? 1.48 : 1.29) : g.swimming ? .45 : 1.42 + g.height * 0.55
 
-    lookAt.set(x + Math.cos(yaw) * shoulder, floor(g.focus) + lookHeight, z + Math.sin(yaw) * shoulder)
+    anchor.set(x + Math.cos(yaw) * shoulder, (inside ? 0 : floor(g.focus)) + lookHeight, z + Math.sin(yaw) * shoulder)
+    lookAt.lerp(anchor, cut ? 1 : 1 - Math.exp(-(driving ? 22 : 15) * dt))
     offset.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
 
     let length = dist
     for (let s = 0.4; s < dist; s += 0.27) {
       const u = lookAt.x + offset.x * s
       const v = lookAt.z + offset.z * s
-      if (obstacles.some((b) => Math.abs(b.x - u) < b.w / 2 + 0.21 && Math.abs(b.z - v) < b.d / 2 + 0.21)) {
+      if (inside ? Math.abs(u) > room.halfWidth - .93 || Math.abs(v) > room.halfDepth - (v > 0 && Math.abs(u) < 1 ? .52 : .93)
+        : obstacles.some((b) => Math.abs(b.x - u) < b.w / 2 + 0.21 && Math.abs(b.z - v) < b.d / 2 + 0.21)) {
         length = s - 0.18
         break
       }
     }
-    camera.position.copy(lookAt).addScaledVector(offset, length)
-    camera.position.y = Math.max(ground(camera.position.x, camera.position.z) + 0.45, camera.position.y)
+    arm = cut || length < arm ? length : T.MathUtils.damp(arm, length, 7, dt)
+    camera.position.copy(lookAt).addScaledVector(offset, arm)
+    if (inside) {
+      camera.position.x = T.MathUtils.clamp(camera.position.x, -5.18, 5.18)
+      camera.position.z = T.MathUtils.clamp(camera.position.z, -4.04, 4.48)
+      camera.position.y = Math.min(3.5, camera.position.y)
+    } else {
+      camera.position.y = Math.max(seaLevel + .52, ground(camera.position.x, camera.position.z) + .45, camera.position.y)
+    }
+    if (!driving && arm < .75) player.root.visible = false
     camera.lookAt(lookAt)
   }
 
@@ -144,16 +195,32 @@ export async function createView(canvas: HTMLCanvasElement) {
       slowTime = 0
     }
 
+    const activeScene = game.interior ? venues.inside(game.interior, t) : scene
+    if (player.root.parent !== activeScene) activeScene.add(player.root)
     player.root.visible = !game.driving
     if (player.root.visible) {
-      pose(player.root, game.human)
-      player.root.position.y += game.height
-      player.animate(game.walking, game.height, t, dt)
+      const p = game.human
+      player.root.position.set(p.x, game.interior ? 0 : floor(p) + game.height, p.z)
+      player.root.rotation.y = -p.yaw
+      player.animate(game.walking, game.height, t, dt, game.swimming)
     }
+    follow(game, dt)
+    if (game.interior) {
+      renderer.render(activeScene, camera)
+      return null
+    }
+    venues.outside(game.focus, game.isNight, t)
+    for (const { rig, p, tag } of locals) {
+      const d = distance(p, game.focus)
+      rig.root.visible = d < 115
+      tag.visible = d < 25 && !game.driving
+      if (rig.root.visible) rig.animate(0, false, t, dt)
+    }
+    for (const { light } of headlights) light.intensity = 0
 
     while (vehicleSlots.length > game.vehicles.length) {
       const removed = vehicleSlots.pop()
-      if (removed) scene.remove(removed.rig.root)
+      removed?.rig.dispose()
     }
 
     for (let i = 0; i < game.vehicles.length; i++) {
@@ -166,10 +233,11 @@ export async function createView(canvas: HTMLCanvasElement) {
         continue
       }
       if (!slot || slot.id !== v.id || slot.kind !== v.kind || slot.plate !== v.plate) {
-        if (slot) scene.remove(slot.rig.root)
+        slot?.rig.dispose()
         const rig = createVehicle(v.kind, v.plate)
         rig.paint.color.set(paints[v.paintIndex] ?? paints[0]!)
         rig.setHeadlights(false)
+        pose(rig.root, v)
         rig.animate(0, 0, false, 0)
         scene.add(rig.root)
         slot = {
@@ -196,8 +264,20 @@ export async function createView(canvas: HTMLCanvasElement) {
       }
 
       pose(slot.rig.root, v)
+      const afloat = isWater(v)
+      slot.rig.root.rotation.x = afloat ? Math.sin(t * 1.7 + i) * .021 : 0
+      slot.rig.root.rotation.z = afloat ? Math.sin(t * 1.2 + i) * .028 : 0
+      if (afloat) slot.rig.root.position.y += -.33 + Math.sin(t * 2.1 + i) * .045
       if (isDriven) {
         slot.rig.animate(game.speed, game.steering, braking, dt)
+        if (lightsOn) {
+          const { lampMount } = slot.rig
+          headlights.forEach(({ light, side }) => {
+            lampMount.localToWorld(light.position.set(side * .65, 0, 0))
+            lampMount.localToWorld(light.target.position.set(side * 1.7, -1.6, -17))
+            light.intensity = 215
+          })
+        }
         slot.parkedReset = false
       } else if (!slot.parkedReset) {
         slot.rig.animate(0, 0, false, 0)
@@ -270,8 +350,6 @@ export async function createView(canvas: HTMLCanvasElement) {
       rig.animate(a.speed, t, dt)
     }
 
-    follow(game)
-
     const step = game.currentStep
     gate.visible = Boolean(step)
     if (step) {
@@ -290,7 +368,11 @@ export async function createView(canvas: HTMLCanvasElement) {
 
     cull(lookAt, game.isNight)
     lighting(t, lookAt, camera, game.dayTime)
-    renderer.render(scene, camera)
+    const pace = game.driving ? game.speed : game.walking
+    const water = lighting.seaUniforms
+    water.hull.value = game.inWater ? (game.driving ? 1.05 : .28) : 0
+    water.wake.value.set(game.focus.x, game.focus.z, game.focus.yaw + (pace < 0 ? Math.PI : 0), Math.abs(pace))
+    effects.render(camera, pace, dt)
 
     if (!game.target) return null
     const target = game.target

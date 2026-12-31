@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clamp, ground, shore, slope } from './island.ts'
+import { clamp, ground, shore, slope, seaLevel } from './island.ts'
 
 export function painted(w:number,h:number,draw:(ctx:CanvasRenderingContext2D)=>void) {
   const c=document.createElement('canvas'); c.width=w; c.height=h
@@ -27,6 +27,7 @@ export async function materials(scene:T.Scene) {
   return {asphalt,walk,sand,grass,rock,sky,roadNormal}
 }
 export type Surfaces=Awaited<ReturnType<typeof materials>>
+export const WATER_LEVEL=seaLevel
 
 export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
   const fog=new T.FogExp2(0xffe1c4,.0034)
@@ -80,7 +81,7 @@ export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
             vec3 jit=(vec3(h1,h2,fract(h1*17.3+h2*31.7))-.5)*.56;
             float r=length(sf-jit);
             float tw=.68+.32*sin(uTime*(1.8+h2*3.4)+h1*62.8);
-            float spark=smoothstep(.13,.015,r)*tw*smoothstep(.855,.998,h1);
+            float spark=(1.-smoothstep(.015,.13,r))*tw*smoothstep(.855,.998,h1);
             nightCol+=mix(vec3(.78,.88,1.),vec3(1.,.91,.76),h2)*spark*1.9*starVis;
           }
           vec3 moonDir=normalize(vec3(-sDir.x,max(.34,-sDir.y),-sDir.z));
@@ -154,6 +155,11 @@ export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
   uShoreTex.needsUpdate=true
 
   const seaUniforms={
+    wake:{value:new T.Vector4()}, // world XZ, heading, speed
+    hull:{value:0},
+    mirror:{value:null as T.Texture|null},
+    mirrorVP:{value:new T.Matrix4()},
+    reflected:{value:false},
     time:{value:0},
     waves:{value:tex.roadNormal},
     uShore:{value:uShoreTex},
@@ -169,7 +175,11 @@ export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
     vertexShader:`varying vec3 wp; void main(){ wp=(modelMatrix*vec4(position,1.)).xyz;
       gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.); }`,
     fragmentShader:`varying vec3 wp;
-      uniform sampler2D waves, uShore;
+      uniform sampler2D waves, uShore, mirror;
+      uniform mat4 mirrorVP;
+      uniform bool reflected;
+      uniform vec4 wake;
+      uniform float hull;
       uniform float time, uFogDensity, uDay;
       uniform vec3 uSunDir, uSunColor, uSkyReflect, uFogColor;
       void main(){
@@ -204,7 +214,8 @@ export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
         water*=mix(.19,1.,uDay);
 
         float reefS=sWide+(coral1-.5)*14.;
-        float reefBand=exp(-pow((reefS+145.)/10.5,2.));
+        float reefOffset=(reefS+145.)/10.5;
+        float reefBand=exp(-reefOffset*reefOffset);
         float reefRoll=.55+.45*sin(reefS*.44-time*2.15+n.x*2.2);
         float reefFoam=smoothstep(.30,.84,reefBand*reefRoll)*.82;
 
@@ -215,19 +226,39 @@ export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
         float beachFoam=clamp((wave1*.72+wave2*.45)*surfZone+swash*.85,0.,1.);
 
         float foam=clamp(max(reefFoam,beachFoam),0.,1.);
+        if(hull>0.) {
+          vec2 delta=wp.xz-wake.xy;
+          vec2 right=vec2(cos(wake.z),sin(wake.z));
+          float aft=dot(delta,vec2(-right.y,right.x));
+          float across=abs(dot(delta,right));
+          float speed=smoothstep(.1,6.,wake.w);
+          float trail=1.-smoothstep(0.,3.+13.*speed,aft);
+          float edge=across-hull-.32*aft+.17*n.x;
+          float ripple=sin(14.*length(delta)-time*5.+n.y*4.)*.5+.5;
+          float bow=(1.-smoothstep(.1,.44,abs(length(delta)-hull-.27)))*ripple;
+          float churn=exp(-edge*edge*7.)*smoothstep(-.5,.6,aft)*trail*(.6+.4*ripple);
+          foam=max(foam,max(bow*.48,churn*smoothstep(0.,1.,wake.w)));
+        }
         vec3 foamCol=vec3(.93,.97,.99)*mix(.28,1.,uDay);
         water=mix(water,foamCol,foam);
 
         float shine=pow(max(0.,dot(reflect(-v,norm),normalize(uSunDir))),165.)*(1.-foam*.65);
         float f=pow(1.-clamp(dot(v,norm),0.,1.),4.);
-        water=mix(water,uSkyReflect,f*.64*(1.-foam*.5))+uSunColor*shine;
+        vec3 reflection=uSkyReflect;
+        if(reflected){
+          vec4 clip=mirrorVP*vec4(wp,1.);
+          vec2 uv=.5+.5*clip.xy/max(.001,clip.w)+norm.xz*vec2(.039,.061);
+          vec2 edge=min(uv,1.-uv);
+          reflection=mix(reflection,texture2D(mirror,uv).rgb,smoothstep(0.,.035,min(edge.x,edge.y)));
+        }
+        water=mix(water,reflection,(.055+.74*f)*(1.-foam*.82))+uSunColor*shine;
 
         float fogFactor=1.-exp(-pow(dist*uFogDensity,2.));
         gl_FragColor=vec4(mix(water,uFogColor,clamp(fogFactor,0.,1.)),1.);
         #include <colorspace_fragment>
       }`,
   }))
-  sea.position.y=-1.57; scene.add(sea)
+  sea.position.y=WATER_LEVEL; scene.add(sea)
 
   const sunVec=new T.Vector3(), lightVec=new T.Vector3()
   const cNoonSun=new T.Color(0xfff6e5), cSetSun=new T.Color(0xff9c50), cMoon=new T.Color(0x8db6f2)
@@ -237,7 +268,7 @@ export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
   const cNoonRef=new T.Color(.34,.62,.84), cSetRef=new T.Color(.42,.50,.68), cNightRef=new T.Color(.05,.09,.17)
   const tmpA=new T.Color(), tmpB=new T.Color()
 
-  return (t:number,target:T.Vector3,camera:T.Camera,dayTime=17.1)=>{
+  function lighting(t:number,target:T.Vector3,camera:T.Camera,dayTime=17.1){
     for(const tile of terrain)tile.visible=target.distanceToSquared(tile.position)<710**2
 
     const hour=((dayTime%24)+24)%24
@@ -247,21 +278,23 @@ export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
     const sunset=T.MathUtils.smoothstep(elev,-.22,.03)*(1-T.MathUtils.smoothstep(elev,.08,.44))
 
     sunVec.set(azim*.92,elev*.92,.38-elev*.14).normalize()
-    if(elev>-.06){
+    const solar=elev>-.06
+    if(solar){
       lightVec.set(azim*.92,Math.max(.11,elev*.92),.38-elev*.14).normalize()
     }else{
-      lightVec.set(-azim*.72,Math.max(.34,-elev*.82),-.36).normalize()
+      lightVec.copy(sunVec).negate(); lightVec.y=Math.max(.34,lightVec.y); lightVec.normalize()
     }
 
-    tmpA.copy(cMoon).lerp(cNoonSun,day)
-    sun.color.copy(tmpA).lerp(cSetSun,sunset*.88)
-    sun.intensity=T.MathUtils.lerp(.28,3.3,day)*(1-sunset*.18)
+    // Fade out the shadow caster before changing hemispheres at twilight.
+    const strength=solar?T.MathUtils.smoothstep(elev,-.06,.16):T.MathUtils.smoothstep(-elev,.06,.25)
+    sun.color.copy(solar?cNoonSun:cMoon).lerp(cSetSun,solar?sunset*.88:0)
+    sun.intensity=strength*(solar?2.45+.95*elev:.24-.16*elev)
 
     tmpA.copy(cNightSky).lerp(cNoonSky,day).lerp(cSetSky,sunset*.7)
     tmpB.copy(cNightGnd).lerp(cNoonGnd,day).lerp(cSetGnd,sunset*.7)
     hemi.color.copy(tmpA); hemi.groundColor.copy(tmpB)
-    hemi.intensity=T.MathUtils.lerp(.34,1.32,day)
-    scene.environmentIntensity=T.MathUtils.lerp(.16,.62,day)
+    hemi.intensity=T.MathUtils.lerp(.34,1.32,day)+.34*sunset
+    scene.environmentIntensity=T.MathUtils.lerp(.09,.62,day)+.1*sunset
 
     fog.color.copy(cNightFog).lerp(cNoonFog,day).lerp(cSetFog,sunset*.85)
     fog.density=T.MathUtils.lerp(.0031,.0027,day)+sunset*.0008
@@ -277,9 +310,10 @@ export function landscape(scene:T.Scene,tex:Surfaces,compact:boolean) {
     seaUniforms.uFogColor.value.copy(fog.color)
     seaUniforms.uFogDensity.value=fog.density
     seaUniforms.uSkyReflect.value.copy(cNightRef).lerp(cNoonRef,day).lerp(cSetRef,sunset*.75)
-    seaUniforms.uSunColor.value.copy(sun.color).multiplyScalar(T.MathUtils.lerp(.45,1.55,day)+sunset*.35)
+    seaUniforms.uSunColor.value.copy(sun.color).multiplyScalar(strength*(solar?1.55+sunset*.35:.45))
 
     shell.position.copy(camera.position); sea.position.x=target.x; sea.position.z=target.z
     sun.target.position.copy(target); sun.position.copy(lightVec).multiplyScalar(92).add(target)
   }
+  return Object.assign(lighting,{compact,sea,seaUniforms,sun,fog,shell})
 }

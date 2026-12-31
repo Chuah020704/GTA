@@ -28,6 +28,7 @@ import {
   distance,
 } from '../src/island.ts'
 import { deadzone } from '../src/controls.ts'
+import { room } from '../src/places.ts'
 
 function advance(game, seconds, values = {}, dt = 1 / 60) {
   const input = { throttle: 0, steer: 0, sprint: false, brake: false, ...values }
@@ -118,7 +119,7 @@ test('all stops and drive mission steps are street-routable; foot and any steps 
     cursor = stop
   }
 
-  assert.equal(missions.length, 5)
+  assert.equal(missions.length, 8)
   cursor = point(startCar.x, startCar.z)
   for (const mission of missions) {
     assert.ok(mission.steps.length > 0)
@@ -143,11 +144,18 @@ test('walking physics: normalized diagonal movement, sprint speed, airborne lock
   const g = quietGame()
   const start = { ...g.human }
   advance(g, 0.5, { steer: 1, throttle: -1 }, 1 / 90)
-  assert.ok(Math.abs(distance(start, g.human) - 1.75) < 0.02)
+  // Accelerate at 26 m/s² before reaching normalized walking speed.
+  assert.ok(Math.abs(distance(start, g.human) - 1.53) < 0.02)
+  assert.ok(Math.abs(g.walking - 3.5) < 0.001)
 
   const mid = { ...g.human }
   advance(g, 0.5, { throttle: -1, sprint: true }, 1 / 90)
-  assert.ok(distance(mid, g.human) > 3.5)
+  assert.ok(distance(mid, g.human) > 3.1)
+  assert.ok(Math.abs(g.walking - 7.6) < 0.001)
+  advance(g, 0.1)
+  assert.ok(g.walking > 0 && g.walking < 7.6)
+  advance(g, 0.2)
+  assert.equal(g.walking, 0)
 
   g.recover()
   g.traffic = []
@@ -176,9 +184,12 @@ test('walking physics: normalized diagonal movement, sprint speed, airborne lock
   g.pedestrians = [blockerPed]
   g.yaw = 0
   g.human = { x: -642, z: 230, yaw: 0 }
-  advance(g, 1.0, { throttle: 1 }, 1 / 90)
-  assert.ok(distance(g.human, blockerPed) >= 0.62)
-  assert.ok(g.human.z > blockerPed.z + 0.6)
+  for (let frame = 0; frame < 90; frame++) {
+    advance(g, 1 / 90, { throttle: 1 }, 1 / 90)
+    assert.ok(distance(g.human, blockerPed) >= 0.62)
+  }
+  assert.ok(Math.abs(blockerPed.x + 642) > 1)
+  assert.ok(g.human.z < blockerPed.z)
 
   g.recover()
   assert.equal(g.driving, false)
@@ -266,6 +277,9 @@ test('multi-vehicle fleet: 16 parked cars, coupe-to-SUV switch, off-road cap gap
   const beforeCount = live.vehicles.length
   live.human = { x: trafficTarget.x + 1.8, z: trafficTarget.z, yaw: 0 }
   assert.equal(live.nearbyVehicle, undefined)
+  assert.equal(live.canEnter, false)
+  advance(live, 0.2)
+  assert.equal(trafficTarget.stopped, true)
   assert.equal(live.canEnter, true)
   live.interact()
   assert.equal(live.driving, true)
@@ -349,7 +363,7 @@ test('Mauritian wildlife: 4 species, high-soaring tropicbirds, land-safe fauna a
   assert.ok(shore(deer.x, deer.z) > 6)
 })
 
-test('5-mission campaign enforces drive vs foot modes, awards Rs cash and advances into Free Roam', () => {
+test('8-mission campaign enforces drive, foot and interaction modes, awards Rs cash and advances into Free Roam', () => {
   const g = quietGame()
   assert.equal(g.missionIndex, 0)
   assert.equal(g.currentMission?.title, 'West Coast Dispatch')
@@ -384,6 +398,22 @@ test('5-mission campaign enforces drive vs foot modes, awards Rs cash and advanc
         g.driving = false
         g.human = { x: step.x, z: step.z, yaw: 0 }
         advance(g, 0.05, {}, 1 / 30)
+        if (step.interaction) {
+          assert.equal(g.cash, expectedCash)
+          assert.ok(g.interactionLabel.includes(step.name))
+          g.interact()
+          if ('building' in step.interaction) {
+            assert.equal(g.interior, step.interaction)
+            assert.equal(g.target, room.counter)
+            assert.equal(g.cash, expectedCash)
+            g.human = { ...room.counter, yaw: 0 }
+            g.interact()
+            assert.equal(g.target, room.exit)
+            g.human = { ...room.exit, yaw: 0 }
+            g.interact()
+            assert.equal(g.interior, undefined)
+          }
+        }
       } else if (step.mode === 'drive') {
         g.driving = true
         g.speed = 0

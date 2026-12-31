@@ -103,7 +103,11 @@ function show(next: typeof screen) {
   $('menu').hidden = next !== 'menu'
   $('atlas').hidden = next !== 'atlas'
   sound.update(false, 0)
-  if (next === 'atlas') drawMap($('map') as HTMLCanvasElement, game, true)
+  if (next === 'atlas') {
+    text('atlas-title', game.interior?.name ?? 'Republic of Mauritius / Island Atlas')
+    $('legend').hidden = Boolean(game.interior)
+    drawMap($('map') as HTMLCanvasElement, game, true)
+  }
   if (next === 'menu') {
     $('swatch').style.background = paints[game.paint] ?? paints[0]!
     text(
@@ -134,7 +138,16 @@ function action(key: Action) {
     return
   }
   if (screen !== 'game') return
-  if (key === 'enter') game.interact()
+  if (key === 'enter') {
+    const before = game.cash
+    game.interact()
+    lastMap = -1
+    // Counter purchases and handoffs happen between simulation frames.
+    if (game.cash !== before) {
+      if (game.cash > before) sound.chime(true)
+      saveProgress()
+    }
+  }
   if (key === 'jump') game.jump()
   if (key === 'horn') {
     game.honk()
@@ -164,7 +177,7 @@ world.addEventListener('webglcontextlost', (e) => {
 function hints() {
   const pad = input.mode === 'pad'
   const d = game.driving
-  const id = input.mode + String(d)
+  const id = input.mode + String(d) + String(game.inWater) + String(!!game.interior)
   if (id === lastHint) return
   lastHint = id
   const list = d
@@ -176,9 +189,10 @@ function hints() {
         [pad ? 'Y' : 'E', 'Exit'],
       ]
     : [
-        [pad ? 'LS' : 'W A S D', 'Move'],
-        [pad ? 'RB' : 'Shift', 'Sprint'],
-        [pad ? 'A' : 'Space', 'Jump'],
+        [pad ? 'LS' : 'W A S D', game.swimming ? 'Swim' : 'Move'],
+        [pad ? 'RB' : 'Shift', game.swimming ? 'Fast swim' : 'Sprint'],
+        [pad ? 'Y' : 'E', 'Interact'],
+        ...(!game.swimming && !game.interior ? [[pad ? 'A' : 'Space', 'Jump']] : []),
         [pad ? 'D-Down' : 'T', 'Time'],
         [pad ? 'RS' : '', 'Look'],
       ]
@@ -194,7 +208,8 @@ function hints() {
   $('enter').querySelector('kbd')!.textContent = pad ? 'Y' : 'E'
   $('radar').querySelector('kbd')!.textContent = pad ? 'View' : 'M'
   text('door', d ? 'Exit' : 'Enter')
-  text('gas', d ? 'Gas' : 'Run')
+  text('gas', d ? 'Gas' : game.swimming ? 'Fast' : 'Run')
+  $('brake').hidden = game.swimming || !!game.interior
   text('brake', d ? 'Brake' : 'Jump')
   document.body.dataset.vehicle = d ? 'car' : 'foot'
 }
@@ -204,6 +219,10 @@ const meters = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} km` : `${Ma
 function hud(pin: { left: number; top: number } | null, now: number) {
   hints()
   const { driving, car, currentMission, currentStep, target } = game
+  const interaction = game.interactionLabel
+  const entry = game.entryVehicle
+  const vehiclePrompt = entry ? `${'id' in entry ? 'Enter' : 'Take'} ${VEHICLE_SPECS[entry.kind].name}` : undefined
+  const prompt = interaction ?? vehiclePrompt
 
   text('mission-name', currentMission ? currentMission.title : 'Mauritius Free Roam')
   text(
@@ -214,19 +233,23 @@ function hud(pin: { left: number; top: number } | null, now: number) {
   )
 
   let goalText: string
-  if (!currentStep) {
+  if (game.interior) {
+    goalText = game.interior.name
+  } else if (!currentStep) {
     goalText = 'Explore Mauritius freely'
   } else if (currentStep.mode === 'drive' && !driving) {
-    goalText = game.canEnter
-      ? `Enter ${game.nearbyVehicle ? VEHICLE_SPECS[game.nearbyVehicle.kind].name : 'vehicle'}`
-      : 'Return to your vehicle'
+    goalText = vehiclePrompt ?? 'Return to your vehicle'
   } else if (currentStep.mode === 'foot' && driving && distance(car, currentStep) < 28) {
     goalText = `Park & exit on foot: ${currentStep.name}`
   } else {
     goalText = currentStep.name
   }
   text('goal', goalText)
-  text('subgoal', currentStep ? currentStep.detail : 'Switch contracts anytime in Pause menu')
+  const insideHint = game.interior?.kind === 'plant' ? 'Grid monitor at the back • Exit by the door' : 'Counter at the back • Exit by the door'
+  const detail = game.interior && currentStep?.interaction !== game.interior ? insideHint : currentStep?.detail
+  text('subgoal', detail ?? 'Switch contracts anytime in Pause menu')
+  $('boost').hidden = game.boostSeconds <= 0
+  if (game.boostSeconds > 0) text('boost', `Sprint boost · ${Math.ceil(game.boostSeconds)}s`)
 
   const distText = target ? meters(distance(game.focus, target)) : ''
   text('meters', distText)
@@ -242,27 +265,24 @@ function hud(pin: { left: number; top: number } | null, now: number) {
     text('veh-name', game.vehicleSpec.name)
     text('veh-plate', car.plate)
     text('speed', `${Math.round(Math.abs(game.speed) * 3.6)}`)
-    text('gear', game.speed < -0.01 ? 'R' : 'D')
+    text('gear', game.inWater ? 'AFLOAT' : game.speed < -0.01 ? 'R' : 'D')
     text('timer', formatTime(game.elapsed))
   }
 
   $('notice').hidden = game.messageLeft === 0
   text('notice', game.message)
-  $('door').hidden = !driving && !game.canEnter
-
-  if (game.canEnter) {
-    const vehicleTitle = game.nearbyVehicle ? VEHICLE_SPECS[game.nearbyVehicle.kind].name : 'vehicle'
-    text('enter-label', `Enter ${vehicleTitle}`)
-  }
-
-  const enter = game.canEnter && input.mode !== 'touch'
+  $('door').hidden = !driving && !prompt
+  text('door', driving ? 'Exit' : prompt?.split(' ')[0] ?? 'Enter')
+  if (prompt) text('enter-label', prompt)
+  const enter = Boolean(prompt && (interaction || input.mode !== 'touch'))
   $('enter').hidden = !enter
   const guided = Boolean(target && pin && pin.left > 6 && pin.left < 94 && pin.top > 15 && pin.top < 86)
-  $('pin').hidden = game.canEnter || !guided
+  $('pin').hidden = !!prompt || !guided
   $('guidance').hidden = $('pin').hidden && !enter
   if (!$('guidance').hidden) {
-    $('guidance').style.left = `${guided && pin ? pin.left : 50}%`
-    $('guidance').style.top = `${guided && pin ? pin.top : 79}%`
+    const followPin = !interaction && guided && pin && (!enter || (pin.left > 23 && pin.left < 77 && pin.top > 32))
+    $('guidance').style.left = `${followPin ? pin.left : 50}%`
+    $('guidance').style.top = `${interaction ? 65 : followPin ? pin.top : 79}%`
     if (!$('pin').hidden) {
       const marker = $('pin').querySelector('span')!
       if (marker.textContent !== distText) marker.textContent = distText

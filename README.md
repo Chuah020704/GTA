@@ -12,7 +12,9 @@ An original, single-player, third-person open-world browser game built for WebGL
   - `Savanne Touring Sedan` — balanced four-door cruiser
   - `Tamarin Utility Pickup` — rugged highland pickup
   - `Caudan Transit Van` — harbour and commercial delivery van
-- **Five Multi-Mode Contracts**: Complete **West Coast Dispatch**, **Cap Malheureux Run**, **Black River Wildlife Survey**, **East Lagoon Express**, and the 8-gate **Tour de Maurice** island time trial. Contracts combine street driving, off-road reserve surveys, and on-foot deliveries, earn Mauritian Rupees (`Rs`), and can be switched or replayed anytime from the Pause menu (`Esc`). Best times and progress save locally when browser storage is available.
+- **Eight contracts**: Select **West Coast Dispatch**, **Cap Malheureux Run**, **Black River Wildlife Survey**, **East Lagoon Express**, **Tour de Maurice**, **Fresh off the Cart**, **Power Lines** or **Tea by the Lagoon** from Pause (`Esc`). Cash and the best circuit time save locally when browser storage is available. Mission progress is session-only.
+- **Shops, power plants and strangers**: Orange bags mark five shops, bolts mark three power plants, and purple bubbles mark four people to talk to. Try **Fresh off the Cart** first: meet Asha on the promenade and collect her order inside the fruit bar. Walk to the back of a venue for service or to the front door to leave. Juice costs Rs 100 for 60 seconds of faster sprinting.
+- **Water travel**: Walk into the lagoon to swim, or drive in to float. Cars slow to 7 m/s forward or 4 m/s reverse in water. Brake before exiting to swim alongside. The playable boundary is approximately 145 m offshore; reverse or recover if stuck.
 - **Living Island**: Sidewalks and promenades feature **animated NPC pedestrians** who react and step aside for nearby vehicles and horns, alongside **four Mauritian wildlife species** — **Aldabra giant tortoises**, **Rusa deer**, soaring **white-tailed tropicbirds** (*paille-en-queue*), and **coastal dogs**.
 - **Dynamic Time of Day & Procedural Audio**: Cycle live lighting across `Morning`, `Noon`, `Golden Sunset`, and `Starlit Night` (complete with vehicle headlights, taillights, streetlamps, and lit town windows). Optional Web Audio synthesis generates class-specific engine tones, a dual-tone vehicle horn, and ambient Indian Ocean lagoon surf.
 
@@ -26,7 +28,8 @@ Start on the Flic en Flac promenade beside a parked `Moka GT Coupe`. Walk up to 
 | Look / camera | Drag canvas, `Q` / `C` | Right stick | Drag scenery |
 | Sprint | `Shift` | `RB` | Hold **Run** |
 | Jump (on foot) / Brake (driving) | `Space` | `A` (Cross) | **Jump** / **Brake** |
-| Enter / exit any parked or stopped vehicle | `E` | `Y` (Triangle) | **Enter** / **Exit** |
+| Talk, shop, use monitors, enter/exit buildings, enter parked cars or take stopped traffic | `E` | `Y` (Triangle) | On-screen action |
+| Swim / fast swim | Move / hold `Shift` | Left stick / hold `RB` | Joystick / hold **Fast** |
 | Accelerate / reverse | `W` / `S` or `↑` / `↓` | `RT` / `LT` | **Gas** / pull joystick down |
 | Steer | `A` / `D` or `←` / `→` | Left stick | Virtual joystick |
 | Horn | `H` | `X` (Square) or `L3` | **Horn** |
@@ -55,7 +58,8 @@ To publish to GitHub Pages, push your changes to `main` and run `npm run deploy`
 ## Assets and limits
 
 - All character, vehicle, building, landmark, wildlife, and procedural Web Audio implementations were created specifically for this project with no extracted commercial game assets.
-- Streets, elevations, and town layouts are stylized to fit a ~2 km playable island rather than full-scale real-world geography. There are no building interiors, swimming, or multiplayer modes.
+- Streets, elevations and town layouts are stylized to fit a ~2 km island. Only marked venues have interiors. The game is single-player. Vehicle contact stops the car and prompts walkers to move aside.
+- Desktop hardware defaults to planar lagoon reflections, volumetric fog and speed-dependent motion blur. Touch devices and software renderers default to lighter effects. Use [full effects](https://chuah020704.github.io/GTA/?effects=full) or [low effects](https://chuah020704.github.io/GTA/?effects=low) to override auto-detection.
 - Coastline geometry is derived from public-domain [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 1:10m country outline data, simplified and scaled locally.
 - Surface and sky textures from [Poly Haven (CC0)](https://polyhaven.com/license): [Rock Face 03](https://polyhaven.com/a/rock_face_03) (`rock_face_03`), [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Pavers](https://polyhaven.com/a/concrete_pavers), [Grass Path 2](https://polyhaven.com/a/grass_path_2), [Sand 01](https://polyhaven.com/a/sand_01), and [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky). Optimized WebP textures are committed in `public/materials/`; `npm run assets` is only needed if regenerating textures from source.
 - Rendering: [Three.js](https://threejs.org/). Icons: [Lucide](https://lucide.dev/). Typography: Barlow and Barlow Condensed via [Fontsource](https://fontsource.org/). Third-party license notices are bundled with the build.

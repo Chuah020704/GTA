@@ -192,6 +192,11 @@ export const landmarks: Landmark[] = [
 ]
 export const obstacles=[...buildings, {...lighthouse,w:9,d:9,h:26}, {...chapel,w:11,d:15,h:11},
   ...palms.map(p=>({...p,w:.48,d:.48,h:6}))]
-export function blocked(x:number,z:number,radius:number) {
-  return shore(x,z)<radius+1 || obstacles.some(b=>Math.abs(x-b.x)<b.w/2+radius && Math.abs(z-b.z)<b.d/2+radius)
+export const seaLevel = -1.57
+export const offshoreLimit = 145
+export const isWater = (p: Point) => shore(p.x,p.z)<0
+
+export function blocked(x:number,z:number,radius:number,allowWater=false) {
+  const limit = allowWater ? -offshoreLimit : 1
+  return shore(x,z)<radius+limit || obstacles.some(b=>Math.abs(x-b.x)<b.w/2+radius && Math.abs(z-b.z)<b.d/2+radius)
 }
